@@ -13,10 +13,11 @@ import {
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 const lineOf = (tpl, key, re) => tpl.find((s) => s.key === key).items.find((i) => re.test(i.item));
 
-// Saved presets with a Downlights price (as the account stores them).
+// Saved presets with a Downlights price (as the account stores them; downlights
+// are one family line with one price, lib/quoteFamilies.js).
 function presetsWith(downlights, firstFixLabour) {
   const tpl = templateForEditing(null);
-  lineOf(tpl, "secondfix", /^Downlights$/).rate = String(downlights);
+  lineOf(tpl, "secondfix", /^Downlights$/).prices = { dl: String(downlights) };
   if (firstFixLabour) lineOf(tpl, "labour", /^First fix labour$/).rate = String(firstFixLabour);
   return templateForSaving(tpl);
 }
@@ -34,7 +35,7 @@ test("a new drawing keeps the presets it was started with, whatever changes late
   // Tuesday: the presets change on the dashboard (price up, VAT off).
   const tuesday = presetsWith(20, 300);
   const boq = firstQuote(drawing, tuesday, { vatOn: false });
-  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).rate, 14.5);
+  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).unit, 14.5);
   assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).qty, 2);
   assert.equal(lineOf(boq.sections, "labour", /^First fix labour$/).rate, 280);
   assert.equal(boq.vatOn, true);
@@ -44,15 +45,15 @@ test("a drawing started after the change gets the new presets", () => {
   const tuesday = presetsWith(20, 300);
   const drawing = { meta: {}, sheets: [{ placed }], quotePresets: presetsSnapshot(tuesday, { vatOn: false }) };
   const boq = firstQuote(drawing, tuesday, { vatOn: false });
-  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).rate, 20);
+  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).unit, 20);
   assert.equal(boq.vatOn, false);
 });
 
 test("the copy is a copy: editing the presets afterwards can't reach into it", () => {
   const tpl = presetsWith(14.5);
   const copy = presetsSnapshot(tpl, null);
-  lineOf(tpl, "secondfix", /^Downlights$/).rate = 99;
-  assert.equal(lineOf(copy.template, "secondfix", /^Downlights$/).rate, 14.5);
+  lineOf(tpl, "secondfix", /^Downlights$/).prices.dl = 99;
+  assert.equal(lineOf(copy.template, "secondfix", /^Downlights$/).prices.dl, 14.5);
   assert.equal(copy.vatOn, true);                 // VAT on unless switched off
   assert.match(copy.at, /^\d{4}-\d{2}-\d{2}T/);
 });
@@ -63,14 +64,14 @@ test("an account still on the built-in presets: the copy says so, and stays so",
   assert.equal(copy.vatOn, false);
   const drawing = { meta: {}, sheets: [{ placed }], quotePresets: copy };
   const boq = firstQuote(drawing, presetsWith(20), { vatOn: true });
-  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).rate, 0); // built-in: no prices
+  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).unit, 0); // built-in: no prices
   assert.equal(boq.vatOn, false);
 });
 
 test("a drawing from before copies existed takes the presets of the moment, as before", () => {
   const drawing = { meta: {}, sheets: [{ placed }] };
   const boq = firstQuote(drawing, presetsWith(20), { vatOn: true });
-  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).rate, 20);
+  assert.equal(lineOf(boq.sections, "secondfix", /^Downlights$/).unit, 20);
 });
 
 test("the account's last export choice still applies to a drawing with its own copy", () => {
@@ -81,7 +82,8 @@ test("the account's last export choice still applies to a drawing with its own c
 
 test("a started quote is the drawing's own: never rebuilt from presets on opening", () => {
   const src = read("components/SheetParts.jsx");
-  const open = src.slice(src.indexOf("const [boq, setBoq] = useState(() => {"), src.indexOf("return reconcileBoq(base, project"));
+  const open = src.slice(src.indexOf("const [boq, setBoqState] = useState(() => {"), src.indexOf("return reconcileBoq(base, project"));
+  assert.ok(open.length > 100);
   assert.match(open, /project\.boq\s*\?\s*addMissingLabour\(project\.boq,/);
   assert.match(open, /buildInitialBoq\(project, SYMBOL_META, findSymbol, start\.template, start\.prefs\)/);
 });

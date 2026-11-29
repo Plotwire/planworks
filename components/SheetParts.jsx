@@ -21,7 +21,9 @@ import { drawSymbol } from "@/lib/symbolPdf";
 import { WIRE_STRENGTHS, normaliseWireStrength, wireStyle } from "@/lib/wireStrength";
 import { LINE_TYPES, LINE_ARROWS, DUCT_FLOWS, DUCT_ARROW_GAP, SQUARE_LABEL, screenArrowGap, lineType, lineArrows, ductFlow, lineLook, lineArrowMarks, flowArrows, visibleEnds, linePoints, symbolGap, linesUsed } from "@/lib/lineTypes";
 import { FLOOR_LINKS } from "@/lib/symbolDrafts/marks";
-import { buildInitialBoq, addMissingLabour, reconcileBoq, hasTypedDrawingQtys, isDrawingLinked, newBoqItem, templateForEditing, templateForSaving, newTemplateItem, quoteStartPresets } from "@/lib/boqTemplate";
+import { buildInitialBoq, addMissingLabour, reconcileBoq, hasTypedDrawingQtys, isDrawingLinked, newBoqItem, templateForEditing, templateForSaving, newTemplateItem, quoteStartPresets, groupBoq, groupingChanges, isGrouped } from "@/lib/boqTemplate";
+import { applyFamilies, familySymbols, FAMILIES, onlyPart, priceValue, pricePatch } from "@/lib/quoteFamilies";
+import FamilyPanel from "@/components/quote/FamilyPanel";
 import { useApp } from "@/components/AppShell";
 import { DEFAULT_TITLEBLOCK, resizeImageToDataUrl } from "@/lib/titleBlock";
 import { ensurePdfjs } from "@/lib/pdfjs";
@@ -3025,6 +3027,9 @@ export function ProjectManager({
 export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
   const [tpl, setTpl] = useState(() => templateForEditing(saved));
   const [vatOn, setVatOn] = useState(savedPrefs?.vatOn !== false);
+  // Family lines opened up (their prices for each version and their options).
+  const [openRows, setOpenRows] = useState(() => new Set());
+  const toggleRow = (id) => setOpenRows((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(false);
 
@@ -3095,6 +3100,18 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
     : { tone: "green", text: "Saved", detail: "Saved to your account." };
 
   const setItem = (si, id, f, v) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => it.id === id ? { ...it, [f]: v } : it) })));
+  // A family with one type (downlights) is priced on its line; the rest by
+  // type, inside. The line says how many of its types have a price.
+  const oneType = (it) => { const def = FAMILIES[it.family]; return def && !def.computed && def.types.length === 1 ? def.types[0].key : null; };
+  const presetPriced = (it) => {
+    const def = FAMILIES[it.family];
+    const n = Object.values(it.prices || {}).filter((v) => parseNum(v).value > 0).length;
+    if (!def) return "";
+    if (def.computed) return n ? `${n} box type${n === 1 ? "" : "s"} priced` : "Prices by box type";
+    if (def.types.length === 1) return "One price for every type";
+    return n ? `${n} of ${def.types.length} types priced` : `Prices for ${def.types.length} types`;
+  };
+  const patchItem = (si, id, patch) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => it.id === id ? { ...it, ...patch } : it) })));
   const addItem = (si) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: [...sec.items, newTemplateItem()] })));
   const removeItem = (si, id) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.filter(it => it.id !== id) })));
   const setTitle = (si, v) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, title: v })));
@@ -3136,6 +3153,9 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
       <p className="mt-3 text-[13px] leading-relaxed text-pw-ink-2">
         Items marked <b>auto</b> take their quantity from the drawing. A <b>unit rate</b> is your selling price for one, before VAT; leave it blank for none. Changes save as you type.
       </p>
+      <p className="mt-2 text-[13px] leading-relaxed text-pw-ink-2">
+        Lines with an <b>arrow</b> are one line per product (for example, every exit sign, whatever its arrow). Open one to set a price for each type, and for a type in another finish if you want.
+      </p>
       {tpl.map((sec, si) => (
         <section key={sec.key || si} className="mt-5 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4">
           <input value={sec.title} onChange={(e) => setTitle(si, e.target.value)} aria-label="Section name"
@@ -3149,7 +3169,50 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
                 </tr>
               </thead>
               <tbody>
-                {sec.items.map((it, ii) => (
+                {sec.items.map((it, ii) => it.family ? (
+                  <React.Fragment key={it.id}>
+                    <tr data-family={it.family} className="group border-b border-pw-line-2">
+                      <td className="py-1 text-pw-muted tabular-nums text-[13px]">{ii + 1}</td>
+                      <td className="py-1 pr-1">
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => toggleRow(it.id)} aria-expanded={openRows.has(it.id)} data-family-toggle
+                            aria-label={openRows.has(it.id) ? `Close ${it.item}` : `Open ${it.item}: a price for each type`}
+                            className="w-8 h-8 shrink-0 grid place-items-center rounded-md text-[var(--teal-700)] dark:text-pw-teal hover:bg-pw-teal-soft">
+                            <ChevronDown size={16} className={`transition-transform ${openRows.has(it.id) ? "" : "-rotate-90"}`} aria-hidden="true"/>
+                          </button>
+                          <input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[14px] font-medium text-pw-ink`} placeholder="Item"/>
+                        </div>
+                      </td>
+                      <td className="py-1 pr-1">
+                        <button type="button" onClick={() => toggleRow(it.id)} className="px-2 py-1.5 text-left text-[13px] text-pw-muted hover:text-[var(--teal-700)] dark:hover:text-pw-teal">
+                          {presetPriced(it)}
+                        </button>
+                      </td>
+                      <td className="py-1 text-center"><span title="Quantity auto-fills from the drawing, with a breakdown of each version" className="text-[10px] uppercase tracking-wider text-[var(--teal-700)] dark:text-pw-teal bg-[#3FB7C9]/15 rounded px-1.5 py-0.5">auto</span></td>
+                      <td className="py-1 pr-1">
+                        {oneType(it) ? (
+                          <div className="flex items-center gap-1">
+                            <span className="text-[13px] text-pw-muted">£</span>
+                            <NumField value={(it.prices || {})[oneType(it)] ?? ""} keepBlank onChange={(v) => patchItem(si, it.id, { prices: { ...(it.prices || {}), [oneType(it)]: v } })} aria-label={`Unit rate for ${it.item || "this line"}`}
+                              title="Your selling price for one, before VAT. Blank for none."
+                              className={`${cell} text-[14px] text-right tabular-nums text-pw-ink${parseNum((it.prices || {})[oneType(it)]).bad ? " ring-1 ring-amber-400 bg-amber-50 dark:bg-amber-900/30" : ""}`} placeholder="—"/>
+                          </div>
+                        ) : (
+                          <button type="button" onClick={() => toggleRow(it.id)} className="w-full text-right px-2 py-1.5 text-[12px] font-semibold text-[var(--teal-700)] dark:text-pw-teal hover:underline">By type</button>
+                        )}
+                      </td>
+                      <td className="py-1 text-center"><button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="p-1.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-pw-muted-2 hover:text-red-500"><X size={16}/></button></td>
+                    </tr>
+                    {openRows.has(it.id) && (
+                      <tr className="border-b border-pw-line-2">
+                        <td></td>
+                        <td colSpan={5} className="pb-2 pr-1">
+                          <FamilyPanel line={it} presets onChange={(patch) => patchItem(si, it.id, patch)} />
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ) : (
                   <tr key={it.id} className="group border-b border-pw-line-2">
                     <td className="py-1 text-pw-muted tabular-nums text-[13px]">{ii + 1}</td>
                     <td className="py-1 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[14px] font-medium text-pw-ink`} placeholder="Item"/></td>
@@ -3217,13 +3280,23 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   // drawing made before copies existed, the presets as they are now. Presets
   // are edited on the dashboard (app/presets), not in here: prices changed on
   // this quote are for this job only.
-  const [boq, setBoq] = useState(() => {
+  const [boq, setBoqState] = useState(() => {
     const start = quoteStartPresets(project, boqTemplate, boqPrefs);
     const base = project.boq
       ? addMissingLabour(project.boq, boqTemplate)
       : buildInitialBoq(project, SYMBOL_META, findSymbol, start.template, start.prefs);
     return reconcileBoq(base, project, SYMBOL_META, findSymbol);
   });
+  // Every change re-works the family lines of a grouped quote (their counts,
+  // breakdown, prices and totals: lib/quoteFamilies.js). A quote in the old
+  // layout goes through untouched.
+  const setBoq = (next) => setBoqState((b) => applyFamilies(typeof next === "function" ? next(b) : next));
+  const grouped = isGrouped(boq);
+  // Family lines opened up (their breakdown, prices and dropdowns).
+  const [openLines, setOpenLines] = useState(() => new Set());
+  const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // Switch to grouped quote: the preview shown before anything changes.
+  const [switchView, setSwitchView] = useState(null);
 
   // Persist edits to the project (saved with the project on Save).
   useEffect(() => { updateBoq?.(boq); /* eslint-disable-next-line */ }, [boq]);
@@ -3280,16 +3353,21 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   const setItem = (si, id, f, v) => setBoq(b => ({ ...b, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => {
     if (it.id !== id) return it;
     const next = { ...it, [f]: v };
-    if (f === "qty" && isDrawingLinked(it)) next.qtyManual = String(v).trim() !== "";
+    if (f === "qty" && isDrawingLinked(it, isGrouped(b))) next.qtyManual = String(v).trim() !== "";
     return next;
   }) })) }));
+  // A family line's picks, prices, typed counts or note (FamilyPanel).
+  const setFamily = (si, id, patch) => setBoq(b => ({ ...b, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => (it.id === id ? { ...it, ...patch } : it)) })) }));
   const addItem = (si) => setBoq(b => ({ ...b, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: [...sec.items, newBoqItem()] })) }));
   // Deleting an auto-added line remembers its symbol so it doesn't come back
-  // on the next open ("Reset to presets" clears the list).
+  // on the next open ("Reset to presets" clears the list). Deleting a family
+  // line does the same for its symbols, so they don't come back as lines of
+  // their own.
   const removeItem = (si, id) => setBoq(b => {
     const gone = b.sections[si]?.items.find(it => it.id === id);
     const dismissed = gone?.fromDrawing && gone.symbolId
-      ? [...new Set([...(b.dismissed || []), gone.symbolId])] : b.dismissed;
+      ? [...new Set([...(b.dismissed || []), gone.symbolId])]
+      : gone?.family ? [...new Set([...(b.dismissed || []), ...familySymbols(gone.family)])] : b.dismissed;
     return { ...b, dismissed, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.filter(it => it.id !== id) })) };
   });
   const setSectionTitle = (si, v) => setBoq(b => ({ ...b, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, title: v })) }));
@@ -3309,8 +3387,26 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
     setBoq(b => reconcileBoq(b, project, SYMBOL_META, findSymbol, { overrideTyped: true }));
   };
   const resetToTemplate = () => {
-    if (!window.confirm("Rebuild this quote from your current Presets & pricing (on the dashboard) and the current drawing? Quantities re-pull from the drawing, and every price goes back to your preset price (blank where a preset line has none). Only this job's quote changes.")) return;
+    if (!window.confirm("Rebuild this quote from your current Presets & pricing (on the dashboard) and the current drawing? Quantities re-pull from the drawing, and every price goes back to your preset price (blank where a preset line has none). Only this job's quote changes."
+      + (grouped ? "" : "\n\nIt's rebuilt in the new grouped layout: one line per product, with dropdowns."))) return;
     setBoq(buildInitialBoq(project, SYMBOL_META, findSymbol, boqTemplate, boqPrefs));
+  };
+  // Switch to grouped quote (an old-layout quote only): work out the grouped
+  // version and what changes, and show it. Nothing is saved until Switch.
+  const openSwitch = () => {
+    const next = groupBoq(boq, project, SYMBOL_META, findSymbol, boqPrefs);
+    setSwitchView({ next, changes: groupingChanges(boq, next), output: outSet.output === "quote" ? "quote" : "materials" });
+  };
+  const confirmSwitch = () => {
+    if (!switchView) return;
+    setBoq(switchView.next);
+    setSwitchView(null);
+  };
+  // Back to the old layout: exactly the quote as it was before switching.
+  const switchBack = () => {
+    if (!boq.prevLayout) return;
+    if (!window.confirm("Go back to this quote as it was before you switched to the grouped layout? Anything changed since switching is lost.")) return;
+    setBoq(boq.prevLayout);
   };
 
   const printRef = useRef(null);
@@ -3382,6 +3478,71 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   };
   const defaultValidUntil = addDaysIso(boq.meta.dateIssued, QUOTE_VALID_DAYS);
 
+  // A family line (grouped quotes): its name, its breakdown as the
+  // specification (the arrow opens it: what's counted, prices, dropdowns), its
+  // quantity from the drawing, its one price and its total. Called as a
+  // function, like metaField, so its inputs keep their focus.
+  const familyRow = (it, ii, si) => {
+    const open = openLines.has(it.id);
+    const typed = it.family === "backbox" && Object.values(it.boxEdits || {}).some((e) => String(e?.qty ?? "").trim() !== "");
+    // One row only (one type in one finish, or one box type): its price can be
+    // typed right here on the closed line.
+    const one = onlyPart(it, boq.counts);
+    const oneValue = !one ? "" : one.box ? ((it.prices || {})[one.box] ?? "") : priceValue(it, one.t, one.part);
+    const onePatch = (v) => (one.box ? { prices: { ...(it.prices || {}), [one.box]: v } } : pricePatch(it, one.t, one.part, v));
+    return (
+      <React.Fragment key={it.id}>
+        <tr data-family={it.family} className={`group border-b border-pw-line-2 ${it.hideOnQuote ? "bg-pw-paper" : ""}`}>
+          <td className="py-0.5 text-pw-muted tabular-nums text-[11px] align-middle">{ii + 1}</td>
+          <td className="py-0.5 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[12px] font-medium text-pw-ink`} placeholder="Item"/></td>
+          <td className="py-0.5 pr-1">
+            <button type="button" onClick={() => toggleLine(it.id)} aria-expanded={open} data-family-toggle
+              title={open ? "Close this line" : "Open this line: each type drawn, its finish and price"}
+              className="w-full flex items-start gap-1 text-left rounded px-1 py-1 text-[11px] text-pw-muted hover:bg-pw-teal-soft">
+              <ChevronDown size={13} className={`mt-px shrink-0 text-[#22808F] dark:text-pw-teal transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden="true"/>
+              <span className="min-w-0">{it.spec || "Nothing drawn yet"}</span>
+            </button>
+          </td>
+          <td className={`py-0.5 pr-2.5 text-right tabular-nums text-[12px] text-pw-ink ${typed ? "italic" : ""}`}
+            title={typed ? "Includes a count typed for this quote (open the line to see it)" : "Counted from the drawing"}>
+            {it.qty === "" || it.qty == null ? "—" : it.qty}
+          </td>
+          <td className="py-0.5 pr-1">
+            {one ? (
+              <div className="flex items-center justify-end gap-0.5">
+                <span className="text-pw-muted text-[11px]">£</span>
+                <NumField value={oneValue} onChange={(v) => setFamily(si, it.id, onePatch(v))} keepBlank title={badTitle(oneValue) || "Price each"}
+                  className={`${cell} text-[12px] text-right tabular-nums${badCell(oneValue)}`} placeholder="0.00"/>
+              </div>
+            ) : (
+              <button type="button" onClick={() => toggleLine(it.id)} title={it.qty ? "A price for each type: open the line" : "Nothing drawn yet"}
+                className="w-full text-right px-1.5 py-1 text-[12px] tabular-nums text-pw-ink-2 hover:text-[#22808F] dark:hover:text-pw-teal">
+                {it.qty ? (it.unit != null ? gbp(it.unit) : <span className="text-[11px] text-pw-muted">by type</span>) : "—"}
+              </button>
+            )}
+          </td>
+          <td className="py-0.5 text-right tabular-nums text-[12px] font-semibold text-pw-ink pr-1">{lineTotal(it) ? gbp(lineTotal(it)) : "—"}</td>
+          <td className="py-0.5 text-center">
+            <input type="checkbox" checked={shownOnQuote(it)} onChange={(e) => setItem(si, it.id, "hideOnQuote", !e.target.checked)}
+              title={shownOnQuote(it) ? "Shown on the client quote" : "Hidden from the client quote (still counts in the totals)"}
+              aria-label="Show on client quote" className="accent-[var(--action)] w-3.5 h-3.5 cursor-pointer"/>
+          </td>
+          <td className="py-0.5 text-center">
+            <button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-pw-muted-2 hover:text-red-500"><X size={12}/></button>
+          </td>
+        </tr>
+        {open && (
+          <tr className="border-b border-pw-line-2">
+            <td></td>
+            <td colSpan={7} className="pb-2 pr-1">
+              <FamilyPanel line={it} boq={boq} onChange={(patch) => setFamily(si, it.id, patch)} />
+            </td>
+          </tr>
+        )}
+      </React.Fragment>
+    );
+  };
+
   return (
     // Read-only opens from the print preview (z 60), so it sits above it.
     <div className={`fixed inset-0 ${readOnly ? "z-[65]" : "z-50"} bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4`} onClick={onClose}>
@@ -3430,6 +3591,16 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
         <div className="flex-1 min-h-0 flex">
         <div className={`flex-1 min-w-0 overflow-y-auto px-6 py-5 text-pw-ink${previewOpen ? " hidden lg:block" : ""}`}>
         <fieldset disabled={readOnly} className="m-0 p-0 border-0 min-w-0">
+          {/* A quote saved before product families: kept exactly as it was,
+              with a way to switch (a preview first). */}
+          {!grouped && !readOnly && (
+            <div role="note" data-old-layout className="flex flex-wrap items-center gap-3 rounded-xl ring-1 ring-[var(--pw-teal-soft-line)] bg-pw-teal-soft px-4 py-3 mb-5">
+              <span className="flex-1 min-w-[240px] text-[12.5px] leading-snug text-pw-ink">
+                <b>This quote uses the old layout</b>: a line for each version of a product. New quotes group them, one line per product with dropdowns. Nothing changes here unless you switch.
+              </span>
+              <button type="button" onClick={openSwitch} data-switch-grouped className="pw-btn is-primary is-sm">Switch to grouped quote</button>
+            </div>
+          )}
           {/* Metadata grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 mb-4">
             {metaField({ label: "Development", field: "development", strong: true })}
@@ -3464,6 +3635,16 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
             <button onClick={addNote} className="text-[10px] text-pw-muted hover:text-[#22808F] mt-1 ml-4">+ Add note</button>
           </div>
 
+          {/* A quote switched from the old layout: the way back. */}
+          {grouped && boq.prevLayout && !readOnly && (
+            <div data-switched className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl ring-1 ring-pw-line bg-pw-paper px-4 py-2 mb-6 text-[12px] text-pw-ink-2">
+              <span>Switched from the old layout.</span>
+              <button type="button" onClick={switchBack} data-switch-back className="font-semibold text-[#22808F] dark:text-pw-teal hover:underline">
+                Back to the old layout
+              </button>
+            </div>
+          )}
+
           {/* Sections */}
           {boq.sections.map((sec, si) => (
             <div key={sec.key || si} className="mb-7">
@@ -3490,14 +3671,14 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
                   </tr>
                 </thead>
                 <tbody>
-                  {sec.items.map((it, ii) => (
+                  {sec.items.map((it, ii) => it.family ? familyRow(it, ii, si) : (
                     <tr key={it.id} className={`group border-b border-pw-line-2 ${it.hideOnQuote ? "bg-pw-paper" : ""}`}>
                       <td className="py-0.5 text-pw-muted tabular-nums text-[11px] align-middle">{ii + 1}</td>
                       <td className="py-0.5 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[12px] font-medium text-pw-ink`} placeholder="Item"/></td>
                       <td className="py-0.5 pr-1"><input value={it.spec} onChange={(e) => setItem(si, it.id, "spec", e.target.value)} className={`${cell} text-[11px] text-pw-muted`} placeholder="Spec / notes"/></td>
-                      <td className="py-0.5 pr-1"><NumField value={it.qty} onChange={(v) => setItem(si, it.id, "qty", v)} keepBlank={isDrawingLinked(it)}
-                        title={badTitle(it.qty) || (!isDrawingLinked(it) ? undefined : it.qtyManual ? "Typed quantity. Kept when the quote reopens; clear it to use the drawing count." : "Counted from the drawing")}
-                        className={`${cell} text-[12px] text-right tabular-nums ${isDrawingLinked(it) && it.qtyManual ? "italic" : ""}${badCell(it.qty)}`} placeholder="—"/></td>
+                      <td className="py-0.5 pr-1"><NumField value={it.qty} onChange={(v) => setItem(si, it.id, "qty", v)} keepBlank={isDrawingLinked(it, grouped)}
+                        title={badTitle(it.qty) || (!isDrawingLinked(it, grouped) ? undefined : it.qtyManual ? "Typed quantity. Kept when the quote reopens; clear it to use the drawing count." : "Counted from the drawing")}
+                        className={`${cell} text-[12px] text-right tabular-nums ${isDrawingLinked(it, grouped) && it.qtyManual ? "italic" : ""}${badCell(it.qty)}`} placeholder="—"/></td>
                       <td className="py-0.5 pr-1">
                         <div className="flex items-center justify-end gap-0.5">
                           <span className="text-pw-muted text-[11px]">£</span>
@@ -3701,6 +3882,77 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
       <TryPrompt open={Boolean(tryPrompt.prompt)} title={tryPrompt.prompt?.title} body={tryPrompt.prompt?.body}
         onSubscribe={() => { tryPrompt.hide(); access.openSubscribe?.(); }} onClose={tryPrompt.hide} />
 
+      {switchView && (
+        <SwitchToGrouped view={switchView} was={boq} docOpts={docOpts} gbp={gbp}
+          onOutput={(output) => setSwitchView((v) => ({ ...v, output }))}
+          onCancel={() => setSwitchView(null)} onConfirm={confirmSwitch} />
+      )}
+
+    </div>
+  );
+}
+
+// Switch to grouped quote: before anything changes, the grouped version of
+// this quote (the same pages Download PDF would make), the totals before and
+// after, and anything that changes (a price each, a typed quantity, the old
+// back box lines). Keep the old layout leaves the quote exactly as it was.
+function SwitchToGrouped({ view, was, docOpts, gbp, onOutput, onCancel, onConfirm }) {
+  const { next, changes, output } = view;
+  const before = boqTotals(was), after = boqTotals(next);
+  const linesOf = (b) => b.sections.reduce((n, s) => n + s.items.filter((it) => hasQty(it)).length, 0);
+  const doc = output === "quote" ? quoteDoc(next, docOpts) : materialsDoc(next, { ...docOpts, notice: BOQ_ESTIMATE_NOTICE });
+  const symbolName = (id) => {
+    const s = findSymbol(id);
+    const name = (s && s.name) || SYMBOL_META[id]?.description || id;
+    return s?.code && !name.includes(`(${s.code})`) ? `${name} (${s.code})` : name;
+  };
+  const each = (v) => (v == null ? null : `${gbp(v)} each`);
+  const same = Math.abs(before.net - after.net) < 0.005;
+  return (
+    <div className="fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4" onClick={onCancel}>
+      <div role="dialog" aria-modal="true" aria-label="Switch to grouped quote" data-switch-dialog onClick={(e) => e.stopPropagation()}
+        className="bg-pw-surface rounded-2xl ring-1 ring-pw-line w-full max-w-[1200px] max-h-[92vh] flex flex-col shadow-2xl overflow-hidden text-pw-ink">
+        <div className="flex items-center justify-between px-6 h-14 bg-[#2C3E50] shrink-0">
+          <div className="text-white font-semibold text-[15px]" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>Switch to grouped quote?</div>
+          <button onClick={onCancel} aria-label="Close" className="text-pw-muted-2 hover:text-white"><X size={18}/></button>
+        </div>
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+          <div className="lg:w-[42%] overflow-y-auto px-6 py-5 text-[12.5px] leading-relaxed text-pw-ink-2">
+            <p>Each product becomes one line with dropdowns, and the breakdown of what&rsquo;s drawn goes in its description. Your prices, client details, notes and everything else carry over. <b>Nothing is saved until you press Switch.</b></p>
+            <div className="mt-4 rounded-xl ring-1 ring-pw-line bg-pw-paper px-4 py-3">
+              <div className="flex justify-between py-1"><span>Lines with a quantity</span><span className="tabular-nums font-semibold text-pw-ink">{linesOf(was)} &rarr; {linesOf(next)}</span></div>
+              <div className="flex justify-between py-1"><span>{before.vatOn ? "Total (ex VAT)" : "Total"}</span><span className="tabular-nums font-semibold text-pw-ink" data-switch-totals>{gbp(before.net)} &rarr; {gbp(after.net)}</span></div>
+              {before.vatOn && <div className="flex justify-between py-1"><span>Total inc. VAT</span><span className="tabular-nums">{gbp(before.gross)} &rarr; {gbp(after.gross)}</span></div>}
+            </div>
+            <div className="mt-4 text-[9px] uppercase tracking-wider text-[#22808F] dark:text-pw-teal font-semibold">What changes</div>
+            {changes.length === 0 ? (
+              <p className="mt-1">{same ? "Every price and quantity carries over: the total is the same." : "No price each changes."}</p>
+            ) : (
+              <ul className="mt-1 list-disc pl-5 space-y-1" data-switch-changes>
+                {changes.map((c, i) => (
+                  <li key={i}>
+                    {c.kind === "price" && <>
+                      <b className="text-pw-ink">{symbolName(c.symbolId)} &times;{c.qty}</b>:{" "}
+                      {c.from ? <>{each(c.before)} on &ldquo;{c.from}&rdquo;</> : "not on the quote before"} &rarr;{" "}
+                      {c.to ? <>{each(c.after)} on &ldquo;{c.to}&rdquo;</> : "not on the quote now"}.
+                      {c.toFamily ? " Open that line to give it its own price." : c.to && !c.after ? " A line of its own starts with no price." : ""}
+                    </>}
+                    {c.kind === "typed" && <><b className="text-pw-ink">{c.item}</b>: you&rsquo;d typed {c.typed}; the grouped line uses the drawing&rsquo;s count. You can type a count in its breakdown.</>}
+                    {c.kind === "backbox" && <><b className="text-pw-ink">{c.item}</b> ({String(c.qty ?? "").trim() || "no qty"} at {gbp(parseNum(c.rate).value)}) is replaced by one Back boxes line, counted from the accessories drawn.{c.types && c.types.length ? ` Its price goes to ${c.types.join(" and ")}; any other box type starts with no price.` : ""}</>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-4 text-[11.5px] text-pw-muted">After switching, <b>Back to the old layout</b> (at the top of the quote) puts this quote back exactly as it is now.</p>
+          </div>
+          <QuotePreview doc={doc} output={output} onOutput={onOutput} onClose={onCancel}
+            className="flex-1 min-h-[320px] lg:border-l lg:border-pw-line" />
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 px-6 py-3 border-t border-pw-line shrink-0">
+          <button onClick={onCancel} className="pw-btn is-plain is-sm">Keep the old layout</button>
+          <button onClick={onConfirm} data-switch-confirm className="pw-btn is-primary is-sm">Switch to grouped quote</button>
+        </div>
+      </div>
     </div>
   );
 }
