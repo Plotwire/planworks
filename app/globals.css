@@ -362,3 +362,24 @@ html.dark .pw-topbar { background: rgba(14,20,27,.82); }
   .pw-account { padding: 0; }
   .pw-page { padding: 18px 14px 40px; }
 }
+
+/* ============================================================================
+ * THE SLIM RAIL: the drawing editor and Sketch (app consistency, batch 6).
+ * The same rail, about 56px wide, so the canvas keeps its room. With a mouse
+ * the names slide out on hover as everywhere; on touch a small short name
+ * sits under each icon.
+ * ========================================================================== */
+.pw-rail.pw-rail.is-slim { width: 56px; padding: 10px 0; gap: 4px; }
+.pw-rail.is-slim .pw-rail-brand { width: 36px; height: 36px; border-radius: 10px; margin-bottom: 10px; }
+.pw-rail.is-slim .pw-rail-brand svg { width: 19px; height: 19px; }
+.pw-rail.is-slim .navitem { width: 44px; height: 44px; border-radius: 11px; }
+.pw-rail.is-slim .navpill { height: 44px; max-width: 44px; padding-left: 12px; border-radius: 11px; }
+.pw-rail.is-slim .navitem.active::before { left: -6px; top: 11px; bottom: 11px; }
+.pw-rail.is-slim .pw-rail-avatar { width: 34px; height: 34px; font-size: 12px; }
+.pw-rail.is-slim .pw-help-wrap .pw-help-menu { left: calc(100% + 14px); }
+@media (hover: none), (pointer: coarse) {
+  .pw-rail.is-slim .navitem { width: 50px; height: auto; min-height: 46px; padding: 5px 0 4px; }
+  .pw-rail.is-slim .navpill { height: auto; max-width: none; padding: 0; }
+  .pw-rail.is-slim .navshort { font-size: 8.5px; letter-spacing: -.01em; }
+  .pw-rail.is-slim .navitem.active::before { left: -3px; }
+}

@@ -40,6 +40,7 @@ function NewInner() {
       key={key}
       initialTarget={target}
       onHome={() => router.push("/")}
+      onNavigate={(href) => router.push(href)}
       onProjectId={onProjectId}
       onOpenAsNew={() => router.push("/new?restore=1")}
       theme={theme}

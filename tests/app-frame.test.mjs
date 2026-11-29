@@ -9,7 +9,8 @@ const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8").re
 
 test("the frame: the rail, then the top bar (light/dark, account, sign out), then the page", () => {
   const frame = read("components/shell/AppFrame.jsx");
-  assert.match(frame, /<AppRail current=\{current\} timesheets=\{timesheets\.status === "on"\}/);
+  assert.match(frame, /<AppRail current=\{current\} timesheets=\{rail\.timesheets\} initials=\{rail\.initials\} \/>/);
+  assert.match(frame, /timesheets: timesheets\.status === "on"/);
   assert.match(frame, /<header className="pw-topbar">/);
   assert.match(frame, /onClick=\{toggleTheme\}/);
   assert.match(frame, /onClick=\{signOut\}/);

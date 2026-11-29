@@ -47,6 +47,8 @@ import { warmUpOffline } from "@/lib/device/warmUp";
 import { registerPlanUpload } from "@/lib/device/uploads";
 import { SyncStatus, syncView, fetchPlanFile } from "@/components/SheetParts";
 import { hasSignal, subscribeSignal, noteServer, looksLikeNoSignal } from "@/lib/device/connection";
+import AppRail from "@/components/shell/AppRail";
+import { useRailAccount } from "@/components/shell/AppFrame";
 
 /* ============================================================================
  * PLOTWIRE — Drawing production tool
@@ -492,7 +494,11 @@ function FloorPlanIcon({ size = 15 }) {
   );
 }
 
-export default function ElectricalPlanTool({ initialTarget = null, onHome = null, theme = "light", onToggleTheme = null, onProjectId = null, onOpenFloorPlan = null, onOpenAsNew = null }) {
+// onNavigate: (href) -- go to another section of the app (the slim rail on
+// the left, components/shell/AppRail.jsx). Every rail link goes through
+// leaveEditor first, as the Dashboard button always did.
+export default function ElectricalPlanTool({ initialTarget = null, onHome = null, onNavigate = null, theme = "light", onToggleTheme = null, onProjectId = null, onOpenFloorPlan = null, onOpenAsNew = null }) {
+  const railAccount = useRailAccount();
   // Project state
   const project = useEditor(s => s.project);
   const setProject = useEditor(s => s.setProject);
@@ -3283,6 +3289,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     go();
   };
   const leaveToDashboard = () => leaveEditor(onHome);
+  // The rail: anywhere in the app, the drawing saved (or asked about) first.
+  const leaveTo = (href) => leaveEditor(onNavigate ? () => onNavigate(href) : href === "/" ? onHome : null);
 
   // ---- Floor plan round trip -----------------------------------------------
   // The sheet's plan came from a sketch when the sheet carries its sketchId (an
@@ -3343,6 +3351,12 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
   return (
     <ProjectTitleBlockContext.Provider value={effectiveTitleBlock}>
+    {/* The slim rail on the left (app consistency, batch 6), then the editor
+        exactly as before -- its own colours and font, so the sheet looks the
+        same; it just has the rail's 56px less room. */}
+    <div className="w-full flex" style={{ height: "100dvh" }}>
+    <AppRail slim current="drawings" timesheets={railAccount.timesheets} initials={railAccount.initials} onLeave={leaveTo} />
+    <div className="flex-1 min-w-0 relative">
     <div className="w-full h-screen flex flex-col bg-slate-100 text-slate-900 dark:bg-[#0E141B] dark:text-slate-100 overflow-hidden select-none"
          style={{ height: "100dvh", fontFamily: "var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif" }}>
 
@@ -3350,7 +3364,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       <TopBar
         meta={meta}
         trialPill={access.isTry ? <TryPill used={tryUsage.used} limit={tryUsage.limit} onSubscribe={subscribeFromEditor} /> : null}
-        onHome={leaveToDashboard}
+        onHome={null}
         theme={theme}
         onToggleTheme={onToggleTheme}
         onShowMeta={() => setShowMeta(true)}
@@ -3834,7 +3848,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
       {/* ==================== FLOOR PLAN — embedded sketch, same window ==================== */}
       {floorPlanOpen && (
-        <div className="fixed inset-0 z-[60] bg-[#18222D]">
+        <div className="fixed inset-0 z-[60] bg-[#F4F6F9] dark:bg-[#0B1117]">
           {/* The sketch tool's code not on this device and no signal: says
               so and closes back to the drawing (components/NeedsSignal.jsx). */}
           <NeedsSignalBoundary onClose={() => setFloorPlanOpen(false)}>
@@ -3905,6 +3919,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       <TryPrompt open={Boolean(tryPrompt.prompt)} title={tryPrompt.prompt?.title} body={tryPrompt.prompt?.body}
         onSubscribe={tryPrompt.prompt?.refused ? () => { tryPrompt.hide(); access.openSubscribe?.(); } : subscribeFromEditor}
         onClose={tryPrompt.hide} />
+    </div>
+    </div>
     </ProjectTitleBlockContext.Provider>
   );
 }

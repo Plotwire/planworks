@@ -241,7 +241,7 @@ export function TopBarShell({ children }) {
     return () => { ro.disconnect(); mo.disconnect(); };
   }, []);
   return (
-    <header ref={ref} className="group/tb relative z-30 flex items-center px-3 h-12 bg-white dark:bg-[#16202B] border-b border-slate-200 dark:border-[#263441] whitespace-nowrap">
+    <header ref={ref} className="group/tb relative z-30 flex items-center px-3 h-12 bg-pw-surface border-b border-pw-line whitespace-nowrap">
       {children}
     </header>
   );
@@ -768,15 +768,15 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
 export function SidePanel({ side = "left", title, eyebrow = null, onCollapse = null, children }) {
   const left = side === "left";
   return (
-    <aside className={`w-64 bg-[#EBEFF6] dark:bg-[#1A2530] ${left ? "border-r" : "border-l"} border-slate-200 dark:border-[#263441] flex flex-col`}>
+    <aside className={`w-64 bg-[#EBEFF6] dark:bg-[#1A2530] ${left ? "border-r" : "border-l"} border-pw-line flex flex-col`}>
       {left ? (
-        <div className="px-4 h-11 flex items-center justify-between bg-[#2C3E50] border-b border-black/25 shadow-sm">
+        <div className="px-4 h-11 flex items-center justify-between bg-pw-brand border-b border-black/25 shadow-sm">
           <div className="text-[15px] font-semibold text-white" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>{title}</div>
           {eyebrow && <div className="text-[9px] tracking-wider text-slate-300/70 font-medium" style={{ fontFamily: "var(--font-jetbrains-mono), monospace" }}>{eyebrow}</div>}
         </div>
       ) : (
-        <div className="pl-4 pr-2 h-11 flex items-center justify-between border-b border-slate-200 dark:border-[#263441]">
-          <div className="text-[15px] font-semibold text-slate-900 dark:text-slate-100" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>{title}</div>
+        <div className="pl-4 pr-2 h-11 flex items-center justify-between border-b border-pw-line">
+          <div className="text-[15px] font-semibold text-pw-ink" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>{title}</div>
           {onCollapse && (
             <button onClick={onCollapse} title={`Hide ${String(title).toLowerCase()}`}
               className="w-8 h-8 flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-[#263441]">
@@ -793,7 +793,7 @@ export function SidePanel({ side = "left", title, eyebrow = null, onCollapse = n
 // A collapsed right panel: a thin strip with the arrow to bring it back.
 export function CollapsedPanel({ onExpand, title = "Show inspector" }) {
   return (
-    <div className="w-9 bg-[#EBEFF6] dark:bg-[#1A2530] border-l border-slate-200 dark:border-[#263441] flex flex-col items-center pt-1.5">
+    <div className="w-9 bg-[#EBEFF6] dark:bg-[#1A2530] border-l border-pw-line flex flex-col items-center pt-1.5">
       <button onClick={onExpand} title={title}
         className="w-8 h-8 flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/70 dark:hover:bg-[#263441]">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
@@ -809,8 +809,8 @@ export const panelChoice = (on) => `px-1 py-1 text-[9px] tracking-wider rounded-
   on ? "bg-[#D8F0F4] text-[#22808F] ring-1 ring-[#3FB7C9]/30 dark:bg-[#3FB7C9]/15 dark:text-[#5FD0E0] dark:ring-[#3FB7C9]/40"
      : "bg-slate-50 text-slate-600 dark:text-slate-300 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-[#22303D] dark:ring-[#2A3947] dark:hover:bg-[#283643]"
 }`;
-export const PANEL_BTN = "px-3 py-2 bg-slate-50 ring-1 ring-slate-200 hover:bg-slate-100 dark:bg-[#22303D] dark:ring-[#2A3947] dark:hover:bg-[#283643] text-slate-800 dark:text-slate-200 rounded-md text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all";
-export const PANEL_BTN_DANGER = "px-3 py-2 bg-slate-50 ring-1 ring-slate-200 dark:bg-[#22303D] dark:ring-[#2A3947] hover:bg-red-500/[0.1] hover:text-red-300 text-slate-800 dark:text-slate-200 rounded-md text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all";
+export const PANEL_BTN = "px-3 py-2 bg-pw-surface ring-1 ring-pw-line hover:ring-[var(--teal-600)] text-pw-ink-2 hover:text-pw-ink rounded-lg text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-all";
+export const PANEL_BTN_DANGER = "px-3 py-2 bg-pw-surface ring-1 ring-pw-line hover:ring-red-400 hover:bg-red-500/[0.08] hover:text-red-600 dark:hover:text-red-300 text-pw-ink-2 rounded-lg text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-all";
 
 /* Panel section label -- "SOCKETS & DATA" in the symbol palette, and the
  * section labels in the Sketch a plan panels. slate-600 / slate-400 keep it
@@ -2557,7 +2557,7 @@ function AnnoInspector({ anno, updateAnnoText, deleteSelected }) {
       </div>
       <button onClick={deleteSelected}
         className={`w-full ${PANEL_BTN_DANGER}`}>
-        <Trash2 size={12}/> Delete Annotation
+        <Trash2 size={12}/> Delete annotation
       </button>
     </div>
   );
@@ -2784,7 +2784,7 @@ export function WallTypeChooser({ value, onChange, hint = "click start · click 
 // left (clipped, never wrapping), sheet / view info on the right.
 export function StatusBar({ children, right = null }) {
   return (
-    <div className="absolute bottom-0 left-0 right-0 px-4 h-7 bg-white dark:bg-[#16202B] text-slate-500 dark:text-slate-400 text-[10px] tracking-wider flex justify-between items-center gap-4 border-t border-slate-200 dark:border-[#263441]">
+    <div className="absolute bottom-0 left-0 right-0 px-4 h-7 bg-pw-surface text-pw-muted text-[10px] tracking-wider flex justify-between items-center gap-4 border-t border-pw-line">
       <div className="flex items-center gap-5 min-w-0 overflow-hidden whitespace-nowrap">{children}</div>
       <div className="text-slate-400 shrink-0 whitespace-nowrap" style={{ fontFamily: "var(--font-jetbrains-mono), monospace" }}>{right}</div>
     </div>
@@ -3355,7 +3355,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
-  const cell = "w-full bg-transparent outline-none rounded px-1.5 py-1 focus:bg-[#ECF8FA] focus:ring-1 focus:ring-[#3FB7C9]/40";
+  const cell = "w-full bg-transparent outline-none rounded px-1.5 py-1 focus:bg-pw-teal-soft focus:ring-1 focus:ring-[#3FB7C9]/40";
 
   // Called as a function, not used as <MetaField/>: a component defined inside
   // render is a new type every keystroke, so React would remount the input.
@@ -3367,14 +3367,14 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
     const raw = boq.meta[field] || "";
     const asDate = date && (raw === "" || /^\d{4}-\d{2}-\d{2}$/.test(raw));
     return (
-      <div key={field} className="border-b border-slate-100 py-1.5">
+      <div key={field} className="border-b border-pw-line-2 py-1.5">
         <div className="flex items-center gap-2">
-          <div className="text-[9px] uppercase tracking-wider text-slate-500 w-28 shrink-0">{label}</div>
+          <div className="text-[9px] uppercase tracking-wider text-pw-muted w-28 shrink-0">{label}</div>
           <input type={asDate ? "date" : "text"} value={asDate ? (raw || fallback || "") : raw}
             onChange={(e) => setMeta(field, e.target.value)}
             placeholder={placeholder || "—"}
-            className={`${cell} text-[12px] ${strong ? "font-semibold text-slate-900" : "text-slate-700"}${warning ? " ring-1 ring-amber-400 bg-amber-50" : ""}`}/>
-          {hint && !raw && <span className="text-[10px] text-slate-400 whitespace-nowrap shrink-0">{hint}</span>}
+            className={`${cell} text-[12px] ${strong ? "font-semibold text-pw-ink" : "text-pw-ink-2"}${warning ? " ring-1 ring-amber-400 bg-amber-50" : ""}`}/>
+          {hint && !raw && <span className="text-[10px] text-pw-muted whitespace-nowrap shrink-0">{hint}</span>}
         </div>
         {warning && <div role="alert" className="ml-[120px] mt-1 text-[11px] font-medium text-amber-800">{warning}</div>}
       </div>
@@ -3386,7 +3386,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
     // Read-only opens from the print preview (z 60), so it sits above it.
     <div className={`fixed inset-0 ${readOnly ? "z-[65]" : "z-50"} bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4`} onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()}
-        className={`bg-white rounded-2xl ring-1 ring-slate-200 w-full ${previewOpen ? "max-w-[1440px]" : "max-w-5xl"} max-h-[92vh] flex flex-col shadow-2xl overflow-hidden`}>
+        className={`bg-pw-surface rounded-2xl ring-1 ring-pw-line w-full ${previewOpen ? "max-w-[1440px]" : "max-w-5xl"} max-h-[92vh] flex flex-col shadow-2xl overflow-hidden`}>
 
         {/* Off-screen print layout captured for PDF export */}
         <div aria-hidden style={{ position: "absolute", left: -10000, top: 0, width: 794, pointerEvents: "none" }}>
@@ -3398,7 +3398,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
         {/* Header */}
         <div className="flex items-center justify-between px-6 h-14 bg-[#2C3E50] shrink-0">
           <div>
-            <div className="text-[9px] tracking-[0.3em] uppercase text-[#9fd8e2]">Quote</div>
+            <div className="text-[10px] tracking-[0.16em] uppercase text-pw-teal font-pw-mono">Quote</div>
             <div className="text-white font-semibold text-[15px] -mt-0.5" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>
               {boq.meta.development || meta.projectName || "Untitled Project"}
             </div>
@@ -3411,7 +3411,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
                 Prices here are for this job only
               </span>
             )}
-            <button onClick={onClose} aria-label="Close" className="text-slate-300 hover:text-white"><X size={18}/></button>
+            <button onClick={onClose} aria-label="Close" className="text-pw-muted-2 hover:text-white"><X size={18}/></button>
           </div>
         </div>
 
@@ -3428,7 +3428,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
             sits INSIDE the scrolling area: as the flex child itself it could
             not shrink, so the BOQ stopped scrolling once taller than the window. */}
         <div className="flex-1 min-h-0 flex">
-        <div className={`flex-1 min-w-0 overflow-y-auto px-6 py-5 text-slate-800${previewOpen ? " hidden lg:block" : ""}`}>
+        <div className={`flex-1 min-w-0 overflow-y-auto px-6 py-5 text-pw-ink${previewOpen ? " hidden lg:block" : ""}`}>
         <fieldset disabled={readOnly} className="m-0 p-0 border-0 min-w-0">
           {/* Metadata grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 mb-4">
@@ -3442,7 +3442,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           </div>
 
           {/* Client details: used on the client quote only. */}
-          <div className="text-[9px] uppercase tracking-wider text-[#22808F] font-semibold mb-1">Client (quote only)</div>
+          <div className="text-[9px] uppercase tracking-wider text-[#22808F] dark:text-pw-teal font-semibold mb-1">Client (quote only)</div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 mb-5">
             {metaField({ label: "Client name", field: "clientName", strong: true })}
             {metaField({ label: "Client address", field: "clientAddress" })}
@@ -3452,16 +3452,16 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           </div>
 
           {/* Notes to supplier */}
-          <div className="rounded-xl ring-1 ring-slate-200 bg-slate-50/60 px-4 py-3 mb-6">
-            <div className="text-[9px] uppercase tracking-wider text-[#22808F] font-semibold mb-2">Notes to supplier <span className="normal-case tracking-normal font-normal text-slate-400">(materials list only)</span></div>
+          <div className="rounded-xl ring-1 ring-pw-line bg-pw-paper px-4 py-3 mb-6">
+            <div className="text-[9px] uppercase tracking-wider text-[#22808F] dark:text-pw-teal font-semibold mb-2">Notes to supplier <span className="normal-case tracking-normal font-normal text-pw-muted">(materials list only)</span></div>
             {boq.notes.map((n, i) => (
               <div key={i} className="group flex items-start gap-2 mb-1">
-                <span className="text-slate-400 text-[11px] mt-1.5">•</span>
-                <input value={n} onChange={(e) => setNote(i, e.target.value)} className={`${cell} text-[11px] text-slate-600`}/>
-                <button onClick={() => removeNote(i)} aria-label="Delete note" className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-slate-300 hover:text-red-500 mt-1.5"><X size={12}/></button>
+                <span className="text-pw-muted text-[11px] mt-1.5">•</span>
+                <input value={n} onChange={(e) => setNote(i, e.target.value)} className={`${cell} text-[11px] text-pw-ink-2`}/>
+                <button onClick={() => removeNote(i)} aria-label="Delete note" className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-pw-muted-2 hover:text-red-500 mt-1.5"><X size={12}/></button>
               </div>
             ))}
-            <button onClick={addNote} className="text-[10px] text-slate-400 hover:text-[#22808F] mt-1 ml-4">+ Add note</button>
+            <button onClick={addNote} className="text-[10px] text-pw-muted hover:text-[#22808F] mt-1 ml-4">+ Add note</button>
           </div>
 
           {/* Sections */}
@@ -3469,16 +3469,16 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
             <div key={sec.key || si} className="mb-7">
               <div className="flex items-center justify-between mb-2">
                 <input value={sec.title} onChange={(e) => setSectionTitle(si, e.target.value)}
-                  className="text-[14px] font-bold text-slate-900 bg-transparent outline-none focus:bg-[#ECF8FA] rounded px-1"/>
+                  className="text-[14px] font-bold text-pw-ink bg-transparent outline-none focus:bg-pw-teal-soft rounded px-1"/>
                   <div className="text-right">
-                    <div className="text-[8px] uppercase tracking-wider text-slate-400">Subtotal</div>
-                    <div className="text-[14px] font-bold text-[#22808F] tabular-nums">{gbp(subtotal(sec))}</div>
+                    <div className="text-[8px] uppercase tracking-wider text-pw-muted">Subtotal</div>
+                    <div className="text-[14px] font-bold text-[#22808F] dark:text-pw-teal tabular-nums">{gbp(subtotal(sec))}</div>
                   </div>
               </div>
-              {sec.subtitle && <div className="text-[10px] text-slate-400 -mt-1 mb-1.5 px-1">{sec.subtitle}</div>}
+              {sec.subtitle && <div className="text-[10px] text-pw-muted -mt-1 mb-1.5 px-1">{sec.subtitle}</div>}
               <table className="w-full border-collapse">
                 <thead>
-                  <tr className="text-left text-slate-400 uppercase tracking-wider text-[8.5px] border-b border-slate-200">
+                  <tr className="text-left text-pw-muted uppercase tracking-wider text-[8.5px] border-b border-pw-line">
                     <th className="py-1.5 w-6">#</th>
                     <th className="py-1.5 pr-2">Item</th>
                     <th className="py-1.5 pr-2">Specification / Notes</th>
@@ -3491,33 +3491,33 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
                 </thead>
                 <tbody>
                   {sec.items.map((it, ii) => (
-                    <tr key={it.id} className={`group border-b border-slate-100 ${it.hideOnQuote ? "bg-slate-50" : ""}`}>
-                      <td className="py-0.5 text-slate-400 tabular-nums text-[11px] align-middle">{ii + 1}</td>
-                      <td className="py-0.5 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[12px] font-medium text-slate-800`} placeholder="Item"/></td>
-                      <td className="py-0.5 pr-1"><input value={it.spec} onChange={(e) => setItem(si, it.id, "spec", e.target.value)} className={`${cell} text-[11px] text-slate-500`} placeholder="Spec / notes"/></td>
+                    <tr key={it.id} className={`group border-b border-pw-line-2 ${it.hideOnQuote ? "bg-pw-paper" : ""}`}>
+                      <td className="py-0.5 text-pw-muted tabular-nums text-[11px] align-middle">{ii + 1}</td>
+                      <td className="py-0.5 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[12px] font-medium text-pw-ink`} placeholder="Item"/></td>
+                      <td className="py-0.5 pr-1"><input value={it.spec} onChange={(e) => setItem(si, it.id, "spec", e.target.value)} className={`${cell} text-[11px] text-pw-muted`} placeholder="Spec / notes"/></td>
                       <td className="py-0.5 pr-1"><NumField value={it.qty} onChange={(v) => setItem(si, it.id, "qty", v)} keepBlank={isDrawingLinked(it)}
                         title={badTitle(it.qty) || (!isDrawingLinked(it) ? undefined : it.qtyManual ? "Typed quantity. Kept when the quote reopens; clear it to use the drawing count." : "Counted from the drawing")}
                         className={`${cell} text-[12px] text-right tabular-nums ${isDrawingLinked(it) && it.qtyManual ? "italic" : ""}${badCell(it.qty)}`} placeholder="—"/></td>
                       <td className="py-0.5 pr-1">
                         <div className="flex items-center justify-end gap-0.5">
-                          <span className="text-slate-400 text-[11px]">£</span>
+                          <span className="text-pw-muted text-[11px]">£</span>
                           <NumField value={it.rate} onChange={(v) => setItem(si, it.id, "rate", v)} title={badTitle(it.rate)} className={`${cell} text-[12px] text-right tabular-nums${badCell(it.rate)}`} placeholder="0.00"/>
                         </div>
                       </td>
-                      <td className="py-0.5 text-right tabular-nums text-[12px] font-semibold text-slate-900 pr-1">{lineTotal(it) ? gbp(lineTotal(it)) : "\u2014"}</td>
+                      <td className="py-0.5 text-right tabular-nums text-[12px] font-semibold text-pw-ink pr-1">{lineTotal(it) ? gbp(lineTotal(it)) : "\u2014"}</td>
                       <td className="py-0.5 text-center">
                         <input type="checkbox" checked={shownOnQuote(it)} onChange={(e) => setItem(si, it.id, "hideOnQuote", !e.target.checked)}
                           title={shownOnQuote(it) ? "Shown on the client quote" : "Hidden from the client quote (still counts in the totals)"}
                           aria-label="Show on client quote" className="accent-[var(--action)] w-3.5 h-3.5 cursor-pointer"/>
                       </td>
                       <td className="py-0.5 text-center">
-                        <button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-slate-300 hover:text-red-500"><X size={12}/></button>
+                        <button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-pw-muted-2 hover:text-red-500"><X size={12}/></button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              <button onClick={() => addItem(si)} className="mt-2 text-[11px] text-[#22808F] hover:text-[#08313a] font-medium flex items-center gap-1">
+              <button onClick={() => addItem(si)} className="mt-2 text-[11px] text-[#22808F] dark:text-pw-teal hover:text-[#08313a] font-medium flex items-center gap-1">
                 <Plus size={13}/> Add item to {sec.title}
               </button>
             </div>
@@ -3529,14 +3529,14 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           {/* Notes for the client: printed on the client quote, under "Notes",
               just above the totals (lib/boqOutputs.js quoteDoc). Empty: nothing
               printed. Each chip adds its line once; everything stays editable. */}
-          <div className="rounded-xl ring-1 ring-slate-200 bg-slate-50/60 px-4 py-3 mb-4" data-client-notes>
-            <label htmlFor="quote-client-notes" className="block text-[9px] uppercase tracking-wider text-[#22808F] font-semibold mb-2">
-              Notes for the client <span className="normal-case tracking-normal font-normal text-slate-400">(client quote only, printed above the totals)</span>
+          <div className="rounded-xl ring-1 ring-pw-line bg-pw-paper px-4 py-3 mb-4" data-client-notes>
+            <label htmlFor="quote-client-notes" className="block text-[9px] uppercase tracking-wider text-[#22808F] dark:text-pw-teal font-semibold mb-2">
+              Notes for the client <span className="normal-case tracking-normal font-normal text-pw-muted">(client quote only, printed above the totals)</span>
             </label>
             <textarea id="quote-client-notes" value={clientNotes} onChange={(e) => setClientNotes(e.target.value)}
               rows={Math.min(10, Math.max(3, clientNotes.split(/\n/).length + 1))}
               placeholder="One note per line. Leave empty and nothing is printed."
-              className="w-full resize-y rounded-lg bg-white ring-1 ring-slate-200 px-3 py-2 text-[12px] leading-relaxed text-slate-700 outline-none focus:ring-2 focus:ring-[#3FB7C9]/50"/>
+              className="w-full resize-y rounded-lg bg-pw-surface ring-1 ring-pw-line px-3 py-2 text-[12px] leading-relaxed text-pw-ink-2 outline-none focus:ring-2 focus:ring-[#3FB7C9]/50"/>
             <div className="flex flex-wrap items-center gap-1.5 mt-2" role="group" aria-label="Add a common note">
               {CLIENT_NOTE_CHIPS.map((line) => {
                 const added = clientNoteSet.has(line);
@@ -3544,7 +3544,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
                   <button key={line} type="button" onClick={() => addClientNote(line)} disabled={added}
                     title={added ? "Already in the notes" : "Add this line to the notes"}
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${added
-                      ? "bg-[#ECF8FA] text-[#22808F] ring-1 ring-[#3FB7C9]/40 cursor-default"
+                      ? "bg-pw-teal-soft text-[#22808F] dark:text-pw-teal ring-1 ring-[#3FB7C9]/40 cursor-default"
                       : "bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)]"}`}>
                     {added ? <Check size={12}/> : <Plus size={12}/>} {line}
                   </button>
@@ -3563,54 +3563,54 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           )}
 
           {/* Totals */}
-          <div className="rounded-xl ring-1 ring-slate-200 bg-slate-50/60 px-5 py-4 mt-2">
-            <div className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold mb-2">Totals</div>
+          <div className="rounded-xl ring-1 ring-pw-line bg-pw-paper px-5 py-4 mt-2">
+            <div className="text-[9px] uppercase tracking-wider text-pw-muted font-semibold mb-2">Totals</div>
             {boq.sections.map((sec, i) => (
-              <div key={i} className="flex justify-between border-b border-slate-100 py-1.5 text-[12px]">
-                <span className="text-slate-600">{sec.title}</span>
+              <div key={i} className="flex justify-between border-b border-pw-line-2 py-1.5 text-[12px]">
+                <span className="text-pw-ink-2">{sec.title}</span>
                 <span className="tabular-nums font-medium">{gbp(subtotal(sec))}</span>
               </div>
             ))}
-            <div className="flex items-end justify-between mt-3 pt-2 border-t-2 border-slate-800">
-              <div className="text-[13px] font-bold text-slate-900">{vatOn ? "Total (ex VAT)" : "Total"}</div>
-              <div className="text-[22px] font-bold text-slate-900 tabular-nums">{gbp(projectTotal)}</div>
+            <div className="flex items-end justify-between mt-3 pt-2 border-t-2 border-pw-ink">
+              <div className="text-[13px] font-bold text-pw-ink">{vatOn ? "Total (ex VAT)" : "Total"}</div>
+              <div className="text-[22px] font-bold text-pw-ink tabular-nums">{gbp(projectTotal)}</div>
             </div>
-            <label className="flex items-center gap-1.5 mt-2 text-[11px] text-slate-600 cursor-pointer select-none w-fit">
+            <label className="flex items-center gap-1.5 mt-2 text-[11px] text-pw-ink-2 cursor-pointer select-none w-fit">
               <input type="checkbox" checked={vatOn} onChange={(e) => setBoq(b => ({ ...b, vatOn: e.target.checked }))} className="accent-[var(--action)]"/>
               Charge VAT ({boq.vatRate}%)
             </label>
             {vatOn && (
               <>
                 <div className="flex justify-between py-1 text-[12px] mt-1">
-                  <span className="text-slate-600">VAT @ {boq.vatRate}%</span>
+                  <span className="text-pw-ink-2">VAT @ {boq.vatRate}%</span>
                   <span className="tabular-nums">{gbp(vat)}</span>
                 </div>
                 <div className="flex justify-between py-1 text-[12px] font-semibold">
-                  <span className="text-slate-700">Total inc. VAT</span>
+                  <span className="text-pw-ink-2">Total inc. VAT</span>
                   <span className="tabular-nums">{gbp(projectTotal + vat)}</span>
                 </div>
               </>
             )}
           </div>
           {/* Permanent, not dismissible: see BOQ_ESTIMATE_NOTICE in lib/legal.js. */}
-          <p className="text-[11px] leading-snug text-[#1A2530] mt-3">{BOQ_ESTIMATE_NOTICE}</p>
-          <div className="text-[10px] text-slate-400 mt-1">Unit rates are your selling prices. The materials list shows quantities only; the client quote shows prices.</div>
+          <p className="text-[11px] leading-snug text-pw-ink mt-3">{BOQ_ESTIMATE_NOTICE}</p>
+          <div className="text-[10px] text-pw-muted mt-1">Unit rates are your selling prices. The materials list shows quantities only; the client quote shows prices.</div>
         </fieldset>
         </div>
         {previewOpen && (
           <QuotePreview doc={doc} output={outSet.output} onOutput={setOutput} onClose={() => setPreviewOpen(false)}
-            className="w-full lg:w-[44%] lg:min-w-[420px] lg:border-l lg:border-slate-200" />
+            className="w-full lg:w-[44%] lg:min-w-[420px] lg:border-l lg:border-pw-line" />
         )}
         </div>
 
         {/* Output: which document Download PDF / CSV produce, and its options. */}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-2.5 border-t border-slate-200 bg-slate-50 shrink-0 text-[11px] text-slate-700">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-6 py-2.5 border-t border-pw-line bg-pw-paper shrink-0 text-[11px] text-pw-ink-2">
           <div className="flex items-center gap-2">
-            <span className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">Download</span>
-            <div className="flex rounded-md ring-1 ring-slate-300 overflow-hidden" role="radiogroup" aria-label="Output">
+            <span className="text-[9px] uppercase tracking-wider text-pw-muted font-semibold">Download</span>
+            <div className="flex rounded-md ring-1 ring-pw-line overflow-hidden" role="radiogroup" aria-label="Output">
               {[["materials", "Materials list"], ["quote", "Client quote"]].map(([k, label]) => (
                 <button key={k} role="radio" aria-checked={outSet.output === k} onClick={() => setOutput(k)}
-                  className={`px-3 py-1.5 text-[11px] font-semibold ${outSet.output === k ? "bg-[var(--action)] text-[color:var(--action-ink)]" : "bg-white text-slate-600 hover:bg-slate-100"}`}>
+                  className={`px-3 py-1.5 text-[11px] font-semibold ${outSet.output === k ? "bg-[var(--action)] text-[color:var(--action-ink)]" : "bg-pw-surface text-pw-ink-2 hover:bg-pw-paper"}`}>
                   {label}
                 </button>
               ))}
@@ -3622,7 +3622,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
                 <input type="checkbox" checked={outSet.skipEmpty} onChange={(e) => setSkipEmpty(e.target.checked)} className="accent-[var(--action)]"/>
                 Skip lines with no quantity
               </label>
-              <span className="text-slate-400">No prices. Labour is left off.</span>
+              <span className="text-pw-muted">No prices. Labour is left off.</span>
             </>
           )}
           {outSet.output === "quote" && (
@@ -3636,40 +3636,40 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
                 ))}
               </div>
               <button type="button" onClick={() => setCustomOpen(o => !o)} aria-expanded={customOpen}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ring-1 ${customOpen || outSet.detail === "custom" ? "bg-[var(--action)] text-[color:var(--action-ink)] ring-[var(--action)]" : "bg-white text-slate-700 ring-slate-300 hover:bg-slate-100"}`}>
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold ring-1 ${customOpen || outSet.detail === "custom" ? "bg-[var(--action)] text-[color:var(--action-ink)] ring-[var(--action)]" : "bg-pw-surface text-pw-ink-2 ring-pw-line hover:bg-pw-paper"}`}>
                 Customise{outSet.detail === "custom" ? " (custom)" : ""}
               </button>
               {customOpen && (
-                <div className="basis-full flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg bg-white ring-1 ring-slate-200 px-3 py-2" role="group" aria-label="Show on the client quote">
-                  <span className="text-[9px] uppercase tracking-wider text-slate-500 font-semibold">Client sees</span>
+                <div className="basis-full flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg bg-pw-surface ring-1 ring-pw-line px-3 py-2" role="group" aria-label="Show on the client quote">
+                  <span className="text-[9px] uppercase tracking-wider text-pw-muted font-semibold">Client sees</span>
                   {QUOTE_SHOW.map(o => (
                     <label key={o.key} className="flex items-center gap-1.5 cursor-pointer select-none">
                       <input type="checkbox" checked={outSet.show[o.key]} onChange={(e) => applyShow({ ...outSet.show, [o.key]: e.target.checked })} className="accent-[var(--action)]"/>
                       {o.label}
                     </label>
                   ))}
-                  <span className="text-slate-400">The grand total is always shown.</span>
+                  <span className="text-pw-muted">The grand total is always shown.</span>
                 </div>
               )}
               {expiredOn && (
                 <span className="font-medium text-amber-800">Valid until {fmtDate(expiredOn)} has passed: update the dates.</span>
               )}
               {hiddenCount > 0 && outSet.show.total && (
-                <span className="text-slate-400">{hiddenCount} line{hiddenCount === 1 ? "" : "s"} hidden, included as &ldquo;Other materials &amp; sundries&rdquo;</span>
+                <span className="text-pw-muted">{hiddenCount} line{hiddenCount === 1 ? "" : "s"} hidden, included as &ldquo;Other materials &amp; sundries&rdquo;</span>
               )}
             </>
           )}
         </div>
 
         {/* Footer. Wraps on a phone, so Preview and the downloads stay in reach. */}
-        <div className="flex flex-wrap items-center justify-between gap-y-2 px-6 py-3 border-t border-slate-200 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 px-6 py-3 border-t border-pw-line shrink-0">
           <div className={`flex gap-1 ${readOnly ? "invisible" : ""}`} aria-hidden={readOnly || undefined}>
             <button onClick={refresh} title="Re-count every drawing-linked quantity, replacing any you've typed"
-              className="px-3 py-2 text-[10px] uppercase tracking-wider text-[#22808F] hover:bg-[#ECF8FA] rounded-md font-semibold flex items-center gap-1.5">
+              className="h-8 px-3 text-[12px] text-[#22808F] dark:text-pw-teal hover:bg-pw-teal-soft rounded-lg font-semibold flex items-center gap-1.5">
               <RotateCw size={12}/> Refresh from drawing
             </button>
             <button onClick={resetToTemplate} title="Rebuild this quote from your current Presets & pricing (on the dashboard). Only this job changes."
-              className="px-3 py-2 text-[10px] uppercase tracking-wider text-slate-400 hover:text-[#22808F] hover:bg-[#ECF8FA] rounded-md font-semibold">
+              className="h-8 px-3 text-[12px] text-pw-muted hover:text-[#22808F] dark:hover:text-pw-teal hover:bg-pw-teal-soft rounded-lg font-semibold">
               Reset to presets
             </button>
           </div>
@@ -3678,19 +3678,19 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
               <span className="flex items-center gap-1.5 min-w-0" data-quote-save={saveStatus.tone}>
                 <StatusPill tone={saveStatus.tone} text={saveStatus.text} title={saveStatus.detail} size="sm" onClick={saveStatus.onClick || null} />
                 {saveStatus.action && (
-                  <button onClick={saveStatus.onAction} className="px-2.5 py-1.5 rounded-md text-[10px] uppercase tracking-wider font-semibold bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)]">{saveStatus.action}</button>
+                  <button onClick={saveStatus.onAction} className="pw-btn is-primary is-sm">{saveStatus.action}</button>
                 )}
               </span>
             )}
-            <button onClick={onClose} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md text-[10px] uppercase tracking-wider">Close</button>
+            <button onClick={onClose} className="pw-btn is-plain is-sm">Close</button>
             <button onClick={() => setPreviewOpen(o => !o)} aria-pressed={previewOpen} data-quote-preview-toggle
               title={previewOpen ? "Hide the preview" : "See exactly what Download PDF makes, without downloading"}
-              className="px-3 py-2 bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] rounded-md text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5">
+              className="pw-btn is-primary is-sm">
               {previewOpen ? <EyeOff size={12}/> : <Eye size={12}/>} {previewOpen ? "Hide preview" : "Preview"}
             </button>
-            <button onClick={downloadCSV} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5"><Download size={12}/> CSV</button>
+            <button onClick={downloadCSV} className="pw-btn is-plain is-sm"><Download size={12}/> CSV</button>
             <button onClick={downloadPDF} disabled={pdfBusy} style={pdfBusy ? { opacity: 0.6, cursor: "wait" } : undefined}
-              className="px-4 py-2 bg-[var(--action)] text-[color:var(--action-ink)] rounded-md text-[10px] uppercase tracking-wider font-semibold hover:bg-[var(--action-hover)] flex items-center gap-1.5">
+              className="pw-btn is-primary is-sm">
               <Download size={12}/> {pdfBusy ? "Building…" : "Download PDF"}
             </button>
           </div>

@@ -35,6 +35,7 @@ function DrawingInner() {
       key={key}
       initialTarget={{ mode: "open", projectId: id, key: id }}
       onHome={() => router.push("/")}
+      onNavigate={(href) => router.push(href)}
       onProjectId={onProjectId}
       onOpenAsNew={() => router.push("/new?restore=1")}
       onOpenFloorPlan={(q) => router.push("/sketch?" + q)}

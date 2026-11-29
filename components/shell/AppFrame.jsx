@@ -26,13 +26,23 @@ export function accountName(user) {
   return local ? local.charAt(0).toUpperCase() + local.slice(1) : "";
 }
 
+// What the rail shows for this account: the Timesheets item (with the
+// add-on) and the initials. Also used by the drawing editor and Sketch, whose
+// slim rail sits beside their own top bar.
+export function useRailAccount() {
+  const { user } = useApp();
+  const timesheets = useTimesheetsAddon(user?.id);
+  const name = accountName(user);
+  return { timesheets: timesheets.status === "on", initials: (name || user?.email || "?").slice(0, 2) };
+}
+
 export default function AppFrame({ current, crumb, children }) {
   const { user, theme, toggleTheme, signOut } = useApp();
-  const timesheets = useTimesheetsAddon(user?.id);
+  const rail = useRailAccount();
   const name = accountName(user);
   return (
     <div className="pw-frame" data-section={current}>
-      <AppRail current={current} timesheets={timesheets.status === "on"} initials={(name || user?.email || "?").slice(0, 2)} />
+      <AppRail current={current} timesheets={rail.timesheets} initials={rail.initials} />
       <div className="pw-frame-main">
         <header className="pw-topbar">
           <span className="pw-wordmark">Plot<b>wire</b></span>

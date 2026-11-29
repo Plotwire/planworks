@@ -1661,7 +1661,9 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       {/* ==================== TOP BAR (shared with the editor) ==================== */}
       <TopBarShell>
         <TbGroup first>
-          <TbButton onClick={goBack} icon={ChevronLeft} label={embedded ? "Back to drawing" : "Dashboard"} shortLabel={embedded ? "Drawing" : undefined} title={embedded ? "Back to the drawing (updates its plan if you changed anything)" : "Back to dashboard"} disabled={!!planBusy} fit="back" />
+          {/* Over a drawing: Back to drawing. On its own page the slim rail on
+              the left (app/sketch) goes anywhere, the dashboard included. */}
+          {embedded && <TbButton onClick={goBack} icon={ChevronLeft} label="Back to drawing" shortLabel="Drawing" title="Back to the drawing (updates its plan if you changed anything)" disabled={!!planBusy} fit="back" />}
           <TbBrand />
           <TbProjectPill label={sketchName || "Untitled sketch"} title="Rename this sketch" onClick={openRename} icon={PencilRuler} />
         </TbGroup>
