@@ -1,6 +1,6 @@
 import "./globals.css";
 import AppShell from "@/components/AppShell";
-import { Inter, Space_Grotesk, JetBrains_Mono, Barlow, Barlow_Condensed, Barlow_Semi_Condensed } from "next/font/google";
+import { Inter, Space_Grotesk, JetBrains_Mono } from "next/font/google";
 
 export const metadata = {
   title: "Plotwire — Electrical Layout Tool",
@@ -24,15 +24,13 @@ export const viewport = {
 // the app names it -- next/font gives the files their own generated family
 // names, so the plain names ('Inter' etc.) would no longer match anything.
 // Inter, Space Grotesk and JetBrains Mono are variable fonts (every weight,
-// including Inter's 450). The Barlow family is used by the work planner.
+// including Inter's 450). (The Barlow family the work planner used went with
+// the app consistency work: the planner uses these too now.)
 const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-inter" });
 const spaceGrotesk = Space_Grotesk({ subsets: ["latin"], display: "swap", variable: "--font-space-grotesk" });
 const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], display: "swap", variable: "--font-jetbrains-mono" });
-const barlow = Barlow({ subsets: ["latin"], display: "swap", weight: ["400", "500", "600", "700"], variable: "--font-barlow" });
-const barlowCondensed = Barlow_Condensed({ subsets: ["latin"], display: "swap", weight: ["500", "600", "700"], variable: "--font-barlow-condensed" });
-const barlowSemi = Barlow_Semi_Condensed({ subsets: ["latin"], display: "swap", weight: ["600", "700"], variable: "--font-barlow-semi-condensed" });
 
-const fontVars = [inter, spaceGrotesk, jetbrainsMono, barlow, barlowCondensed, barlowSemi].map((f) => f.variable).join(" ");
+const fontVars = [inter, spaceGrotesk, jetbrainsMono].map((f) => f.variable).join(" ");
 
 export default function RootLayout({ children }) {
   return (

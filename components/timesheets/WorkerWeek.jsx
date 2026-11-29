@@ -465,17 +465,16 @@ function EntrySummary({ number, name, type, start, finish, minutes, note, saving
 // Same colours, type, cards and buttons as the rest of Plotwire (the
 // dashboard and the owner's Timesheets screens), laid out for a phone.
 export const WORKER_CSS = `
+/* The app's shared colours (app/globals.css --pw-...): they change for dark mode by themselves. */
 .pw-tsw{position:fixed; inset:0; overflow-x:hidden; overflow-y:auto; z-index:1;
-  --ink:#0E141B; --navy:#1A2530; --navy-2:#22303D; --navy-line:#314250;
-  --teal:#3FB7C9; --teal-600:#2C97A8; --teal-700:#22808F;
-  --paper:#F4F6F9; --surface:#FFFFFF; --line:#E6EBF1; --line-2:#EEF2F6;
-  --ink-2:#3A4654; --muted:#697785; --muted-2:#9AA6B2;
-  --brand:#2C3E50; --on-teal:#0E141B; --chip-ink:#08313A; --teal-soft:#E2F4F7; --teal-soft-ink:#08313A;
+  --ink:var(--pw-ink); --navy:var(--pw-navy); --navy-2:var(--pw-navy-2); --navy-line:var(--pw-navy-line);
+  --teal:var(--pw-teal);
+  --paper:var(--pw-paper); --surface:var(--pw-surface); --line:var(--pw-line); --line-2:var(--pw-line-2);
+  --ink-2:var(--pw-ink-2); --muted:var(--pw-muted); --muted-2:var(--pw-muted-2);
+  --brand:var(--pw-brand); --on-teal:#0E141B; --chip-ink:#08313A; --teal-soft:var(--pw-teal-soft); --teal-soft-ink:#08313A;
   background:var(--paper); color:var(--ink); font-family:var(--font-inter),system-ui,sans-serif; -webkit-font-smoothing:antialiased}
 .pw-tsw *{box-sizing:border-box; margin:0; padding:0}
-html.dark .pw-tsw{--ink:#E7EDF3; --ink-2:#B6C2CE; --muted:#8595A3; --muted-2:#6B7A88;
-  --paper:#0E141B; --surface:#16202B; --line:#263441; --line-2:#202C38; --navy:#0A1016; --navy-2:#16202B;
-  --teal-soft:rgba(63,183,201,.16); --teal-soft-ink:#7FD3DF}
+html.dark .pw-tsw{--teal-soft-ink:#7FD3DF}
 
 .pw-tsw .tsw-top{position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:12px; padding:12px 16px;
   background:linear-gradient(120deg,#1A2530 0%,#233241 60%,#2C4150 100%); color:#fff; box-shadow:0 6px 18px -10px rgba(16,28,40,.5)}

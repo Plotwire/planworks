@@ -270,9 +270,6 @@ None of these lose work. Each was left to keep the branch small.
   holds such a plan, and `supabase/plan-images-orphans.sql` lists it without
   the `recent` flag. The report deletes nothing, but before acting on it,
   widen `recent` to 30 days.
-- **`components/PlanWorksApp.jsx` is unused** and has its own sign-out, which
-  doesn't clear what the device keeps (`clearDevice` in `lib/device/session.js`).
-  Nothing renders it today. Delete the file.
 - **Holding a drawing's upload while the editor checks the server is per tab**
   (`holdSync` in `lib/device/outbox.js`). With the same drawing open in two
   tabs, the other tab can upload a do-nothing save during that check, and it

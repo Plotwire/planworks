@@ -315,13 +315,13 @@ export default function BusinessInfo({ onClose, onSkip, onSaved, onboarding = fa
 }
 
 const CSS = `
+/* The app's shared colours (app/globals.css --pw-...): they change for dark mode by themselves. */
 .pw-biz{position:fixed; inset:0; z-index:1; overflow:auto; padding:28px 20px 48px;
-  --teal:#3FB7C9; --teal-600:#2C97A8; --teal-700:#22808F; --navy:#1A2530;
-  --paper:#F4F6F9; --surface:#FFFFFF; --line:#E6EBF1; --ink:#0E141B; --ink-2:#3A4654; --muted:#697785;
+  --teal:var(--pw-teal); --navy:var(--action-ink);
+  --paper:var(--pw-paper); --surface:var(--pw-surface); --line:var(--pw-line); --ink:var(--pw-ink); --ink-2:var(--pw-ink-2); --muted:var(--pw-muted);
   background:var(--paper); color:var(--ink);
   font-family:var(--font-inter),system-ui,sans-serif; -webkit-font-smoothing:antialiased}
 .pw-biz *{box-sizing:border-box; margin:0; padding:0}
-html.dark .pw-biz{--paper:#0E141B; --surface:#16202B; --line:#263441; --ink:#E7EDF3; --ink-2:#C3CEDA; --muted:#8B99A8}
 
 /* The page: inside the app's frame (components/shell/AppFrame.jsx), which
    scrolls; the form in a column under the header. */

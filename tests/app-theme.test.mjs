@@ -16,17 +16,18 @@ const block = (css, selector) => {
 };
 const vars = (text) => Object.fromEntries([...text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 
-test("one colour list, with the dashboard's own values, light and dark", () => {
+test("one colour list, with the dashboard's values, light and dark", () => {
   const light = vars(block(THEME, ":root"));
   const dark = vars(block(THEME, "html.dark"));
-  // The dashboard's copy (components/HomeScreen.jsx .pw-home): same values.
-  const home = read("components/HomeScreen.jsx");
-  const homeLight = vars(home.slice(home.indexOf(".pw-home{position:fixed"), home.indexOf(".pw-home *{")));
-  const homeDark = vars(home.slice(home.indexOf("html.dark .pw-home{"), home.indexOf("html.dark .pw-home .topbar")));
-  for (const k of ["--ink", "--ink-2", "--muted", "--muted-2", "--navy", "--navy-2", "--navy-line", "--brand", "--teal", "--paper", "--surface", "--line", "--line-2", "--blueprint"]) {
-    assert.equal(light[`--pw-${k.slice(2)}`], homeLight[k], `light ${k}`);
-    if (homeDark[k]) assert.equal(dark[`--pw-${k.slice(2)}`], homeDark[k], `dark ${k}`);
-  }
+  // The dashboard's values, which every section used to copy (and since the
+  // tidy, batch 8, every section takes from here: tests/app-tidy.test.mjs).
+  const LIGHT = { ink: "#0E141B", "ink-2": "#3A4654", muted: "#697785", "muted-2": "#9AA6B2", navy: "#1A2530", "navy-2": "#22303D",
+    "navy-line": "#314250", brand: "#2C3E50", teal: "#3FB7C9", paper: "#F4F6F9", surface: "#FFFFFF", line: "#E6EBF1", "line-2": "#EEF2F6",
+    blueprint: "rgba(63,183,201,.14)" };
+  const DARK = { ink: "#E7EDF3", "ink-2": "#B6C2CE", muted: "#8595A3", "muted-2": "#6B7A88", navy: "#0A1016", "navy-2": "#16202B",
+    "navy-line": "#283642", paper: "#0E141B", surface: "#16202B", line: "#263441", "line-2": "#202C38", blueprint: "rgba(63,183,201,.10)" };
+  for (const [k, v] of Object.entries(LIGHT)) assert.equal(light[`--pw-${k}`], v, `light ${k}`);
+  for (const [k, v] of Object.entries(DARK)) assert.equal(dark[`--pw-${k}`], v, `dark ${k}`);
   for (const k of ["--pw-font", "--pw-font-head", "--pw-font-mono"]) assert.ok(light[k], k);
 });
 

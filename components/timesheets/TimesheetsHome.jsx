@@ -201,18 +201,15 @@ function AddonOnly({ status, onRetry, onClose }) {
 // The same colours, type, rail, top bar, hero and cards as the dashboard
 // (components/HomeScreen.jsx).
 const CSS = `
+/* The app's shared colours (app/globals.css --pw-...): they change for dark mode by themselves. */
 .pw-ts{position:fixed; inset:0; z-index:1;
-  --ink:#0E141B; --navy:#1A2530; --navy-2:#22303D; --navy-line:#314250;
-  --brand:#2C3E50; --teal:#3FB7C9; --teal-600:#2C97A8; --teal-700:#22808F;
-  --paper:#F4F6F9; --surface:#FFFFFF; --line:#E6EBF1; --line-2:#EEF2F6;
-  --ink-2:#3A4654; --muted:#697785; --muted-2:#9AA6B2; --blueprint:rgba(63,183,201,.14);
-  --chip-ink:#08313A; --teal-soft:#E2F4F7; --teal-soft-line:rgba(44,151,168,.32);
+  --ink:var(--pw-ink); --navy:var(--pw-navy); --navy-2:var(--pw-navy-2); --navy-line:var(--pw-navy-line);
+  --brand:var(--pw-brand); --teal:var(--pw-teal);
+  --paper:var(--pw-paper); --surface:var(--pw-surface); --line:var(--pw-line); --line-2:var(--pw-line-2);
+  --ink-2:var(--pw-ink-2); --muted:var(--pw-muted); --muted-2:var(--pw-muted-2); --blueprint:var(--pw-blueprint);
+  --chip-ink:#08313A; --teal-soft:var(--pw-teal-soft); --teal-soft-line:var(--pw-teal-soft-line);
   font-family:var(--font-inter),system-ui,sans-serif; color:var(--ink); -webkit-font-smoothing:antialiased}
 .pw-ts *{box-sizing:border-box; margin:0; padding:0}
-html.dark .pw-ts{--ink:#E7EDF3; --ink-2:#B6C2CE; --muted:#8595A3; --muted-2:#6B7A88;
-  --paper:#0E141B; --surface:#16202B; --line:#263441; --line-2:#202C38;
-  --navy:#0A1016; --navy-2:#16202B; --navy-line:#283642; --blueprint:rgba(63,183,201,.10);
-  --teal-soft:rgba(63,183,201,.14); --teal-soft-line:rgba(63,183,201,.35)}
 .pw-ts .ts-app{display:flex; height:100%; width:100%; background:var(--paper)}
 
 .pw-ts .ts-main{flex:1; display:flex; flex-direction:column; min-width:0}
