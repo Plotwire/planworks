@@ -659,7 +659,7 @@ export const SYMBOL_META = {
   lt_external_updown:{ description: "External Up and Down Light (dusk till dawn)",   height: "1800mm AFL" },
 
   // Detectors
-  det_smoke:       { description: "Smoke Detector (Grade D2, Cat LD3)",     height: "Ceiling" },
+  det_smoke:       { description: "Smoke Detector",                         height: "Ceiling" },
   det_heat:        { description: "Heat Detector",                          height: "Ceiling" },
   det_co:          { description: "Carbon Monoxide Detector",               height: "Per manufacturer" },
   det_combined:    { description: "Smoke / Heat / CO Combined",             height: "Ceiling" },

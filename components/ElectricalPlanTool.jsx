@@ -98,7 +98,7 @@ function shownScale(p) {
 const DEFAULT_META = {
   projectName: "",
   plot: "",
-  sheetName: "Ground Floor MEP Plan",
+  sheetName: "Ground Floor Electrical Layout",
   scale: NEW_DRAWING_SCALE,
   drawingNumber: "",
   date: new Date().toISOString().slice(0, 10),
@@ -109,17 +109,11 @@ const DEFAULT_META = {
   clientEmail: "",
 };
 
+// Layout-only wording: no design, compliance or installation instructions
+// (Plotwire is a layout tool, not an electrical design tool).
 const DEFAULT_NOTES_TEXT =
-`FIXING HEIGHTS & LOCATION
-Refer to Building Regulations Approved Document M for equipment mounting heights in all instances.
-
-All switches & sockets in kitchen areas to be installed minimum 300mm clear of any adjacent sink, drainer or hob.
-
-FIRE & SMOKE DETECTION
-Dwelling to be provided with a fire detection and alarm system to Grade D2 Category LD3 standard, in accordance with BS 5839-6 (alarms in hallways and landings — circulation spaces and escape routes), plus alarms in kitchen and living room (high risk areas). Heat detection in kitchens and smoke detectors in circulation spaces.
-
-IMPORTANT NOTE
-The electrical layout provided is indicative only and to show locations of client required electrical items. Contractor to confirm all locations, runs and products with the client prior to purchase or installation of goods. All electrical works are to be carried out by a certified electrician and provide completion certificates. All works to be completed in accordance with BS 7671.`;
+`IMPORTANT NOTE
+Layout drawing only, showing the positions of client-required items. Positions, products and design to be confirmed by the installing contractor.`;
 
 // Notes are a single free-text block per drawing. Convert any older saved
 // format (array of {heading, body} sections) into plain text. New drawings

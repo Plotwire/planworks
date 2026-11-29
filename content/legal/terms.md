@@ -1,6 +1,6 @@
 # Terms of Service
 
-Version 2026-10-05. Last updated 5 October 2026.
+Version 2026-11-29. Last updated 29 November 2026.
 
 ## 1. Who we are
 
@@ -53,6 +53,8 @@ Version 2026-10-05. Last updated 5 October 2026.
 5.5 You are responsible for any drawing, materials list or quote you send to your clients or anyone else, and for any contract you enter into with them.
 
 5.6 Symbols, labels and templates in the Service are provided for convenience. You must check they are suitable for your work.
+
+5.7 **Fire alarm symbols, zones and zone charts are layout aids only.** They show the positions and areas you choose, nothing more. The design, zoning and compliance of any fire detection and alarm system (for example with BS 5839) are the responsibility of you or a competent designer. Plotwire does not check, approve or certify them.
 
 ## 6. Your content and your customers' data
 
