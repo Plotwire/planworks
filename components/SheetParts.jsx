@@ -8,7 +8,7 @@ import {
   Palette as PaletteIcon, Ruler, Hand, Type, Printer, Settings, Search, Sun, Moon, Mail,
   ChevronRight, ChevronLeft, X, FileText, PanelLeftClose, PanelLeftOpen,
   Grid3x3, ChevronDown, Check, ClipboardList, Plus, Clock, LayoutPanelTop, ImagePlus, SlidersHorizontal, Building2, PencilRuler, Keyboard,
-  Crop, Info, BoxSelect, AirVent, ArrowLeft,
+  Crop, Info, BoxSelect, AirVent, ArrowLeft, Eye, EyeOff,
 } from "lucide-react";
 import {
   SYMBOLS, SYMBOL_META, CATEGORY_COLOURS, VIEWBOX,
@@ -32,8 +32,9 @@ import { dataUrlToBlob, signPlanImage, signPlanImages } from "@/lib/planImages";
 import { cachedPlanLinks } from "@/lib/device/planCache";
 import { BOQ_ESTIMATE_NOTICE } from "@/lib/legal";
 import { TrialSheetMark, TryPrompt, useTryPrompt, LOCKED } from "@/components/TryMode";
-import { addDaysIso, QUOTE_VALID_DAYS, shownOnQuote, lineTotal as boqLineTotal, sectionTotal, boqTotals, outputSettings, materialsDoc, quoteDoc, docToCsv, QUOTE_DETAILS, QUOTE_SHOW, PRESET_SHOW, presetFor, hasQty, badNumberLines, parseNum, expiredValidUntil, fmtDate } from "@/lib/boqOutputs";
+import { addDaysIso, QUOTE_VALID_DAYS, shownOnQuote, lineTotal as boqLineTotal, sectionTotal, boqTotals, outputSettings, materialsDoc, quoteDoc, docToCsv, QUOTE_DETAILS, QUOTE_SHOW, PRESET_SHOW, presetFor, hasQty, badNumberLines, parseNum, expiredValidUntil, fmtDate, CLIENT_NOTE_CHIPS, clientNoteLines, addNoteLine } from "@/lib/boqOutputs";
 import BoqDocPages from "@/components/BoqDocPages";
+import QuotePreview from "@/components/QuotePreview";
 import { keyText, ariaKeys, SHOW_KBD, TOUCH, CLOSE_MENUS } from "@/components/Shortcuts";
 import { SHEET, SHEET_PX_PER_MM, planFootprint, planBox } from "@/lib/cad/sheet";
 import { hasTrueScale, scaleBarFor, validRect, SYMBOL_SCALE } from "@/lib/planCrop";
@@ -3196,6 +3197,10 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
 export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false, saveStatus = null }) {
   const { boqTemplate, boqPrefs, saveBoqPrefs, companyBrand, access = {} } = useApp();
   const [customOpen, setCustomOpen] = useState(false);
+  // Preview (components/QuotePreview.jsx): the document Download PDF makes,
+  // on screen, beside the quote on a wide screen and instead of it on a
+  // narrow one. Allowed in Try mode too; only the downloads are locked.
+  const [previewOpen, setPreviewOpen] = useState(false);
   // Try mode: everything on screen works -- prices, totals, labour, VAT,
   // client fields, On-quote ticks, both outputs. Only the downloads (PDF and
   // CSV) are locked; they open the Subscribe prompt (components/TryMode.jsx).
@@ -3292,6 +3297,12 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   const setNote = (i, v) => setBoq(b => ({ ...b, notes: b.notes.map((n, idx) => idx === i ? v : n) }));
   const addNote = () => setBoq(b => ({ ...b, notes: [...b.notes, ""] }));
   const removeNote = (i) => setBoq(b => ({ ...b, notes: b.notes.filter((_, idx) => idx !== i) }));
+  // Notes for the client (lib/boqOutputs.js): plain text, one note per line,
+  // printed on the client quote above the totals. A chip adds its line.
+  const clientNotes = boq.clientNotes || "";
+  const clientNoteSet = new Set(clientNoteLines(clientNotes));
+  const setClientNotes = (v) => setBoq(b => ({ ...b, clientNotes: v }));
+  const addClientNote = (line) => setBoq(b => ({ ...b, clientNotes: addNoteLine(b.clientNotes, line) }));
   // Opening already re-counts the drawing; Refresh also replaces quantities
   // typed over drawing-linked lines, so it asks first when there are any.
   const refresh = () => {
@@ -3376,7 +3387,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
     // Read-only opens from the print preview (z 60), so it sits above it.
     <div className={`fixed inset-0 ${readOnly ? "z-[65]" : "z-50"} bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4`} onClick={onClose}>
       <div onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl ring-1 ring-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+        className={`bg-white rounded-2xl ring-1 ring-slate-200 w-full ${previewOpen ? "max-w-[1440px]" : "max-w-5xl"} max-h-[92vh] flex flex-col shadow-2xl overflow-hidden`}>
 
         {/* Off-screen print layout captured for PDF export */}
         <div aria-hidden style={{ position: "absolute", left: -10000, top: 0, width: 794, pointerEvents: "none" }}>
@@ -3417,7 +3428,8 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
             remove button inside it at once -- the read-only view. The fieldset
             sits INSIDE the scrolling area: as the flex child itself it could
             not shrink, so the BOQ stopped scrolling once taller than the window. */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 text-slate-800">
+        <div className="flex-1 min-h-0 flex">
+        <div className={`flex-1 min-w-0 overflow-y-auto px-6 py-5 text-slate-800${previewOpen ? " hidden lg:block" : ""}`}>
         <fieldset disabled={readOnly} className="m-0 p-0 border-0 min-w-0">
           {/* Metadata grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 mb-4">
@@ -3515,6 +3527,33 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           {/* Try mode: quantities only. Prices, totals, quotes and downloads
               unlock with a subscription. */}
 
+          {/* Notes for the client: printed on the client quote, under "Notes",
+              just above the totals (lib/boqOutputs.js quoteDoc). Empty: nothing
+              printed. Each chip adds its line once; everything stays editable. */}
+          <div className="rounded-xl ring-1 ring-slate-200 bg-slate-50/60 px-4 py-3 mb-4" data-client-notes>
+            <label htmlFor="quote-client-notes" className="block text-[9px] uppercase tracking-wider text-[#22808F] font-semibold mb-2">
+              Notes for the client <span className="normal-case tracking-normal font-normal text-slate-400">(client quote only, printed above the totals)</span>
+            </label>
+            <textarea id="quote-client-notes" value={clientNotes} onChange={(e) => setClientNotes(e.target.value)}
+              rows={Math.min(10, Math.max(3, clientNotes.split(/\n/).length + 1))}
+              placeholder="One note per line. Leave empty and nothing is printed."
+              className="w-full resize-y rounded-lg bg-white ring-1 ring-slate-200 px-3 py-2 text-[12px] leading-relaxed text-slate-700 outline-none focus:ring-2 focus:ring-[#3FB7C9]/50"/>
+            <div className="flex flex-wrap items-center gap-1.5 mt-2" role="group" aria-label="Add a common note">
+              {CLIENT_NOTE_CHIPS.map((line) => {
+                const added = clientNoteSet.has(line);
+                return (
+                  <button key={line} type="button" onClick={() => addClientNote(line)} disabled={added}
+                    title={added ? "Already in the notes" : "Add this line to the notes"}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${added
+                      ? "bg-[#ECF8FA] text-[#22808F] ring-1 ring-[#3FB7C9]/40 cursor-default"
+                      : "bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)]"}`}>
+                    {added ? <Check size={12}/> : <Plus size={12}/>} {line}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Qty/Rate that isn't a number counts as zero -- say so. */}
           {badLines.length > 0 && (
             <div role="alert" className="rounded-lg ring-1 ring-amber-300 bg-amber-50 px-4 py-2.5 mb-3 text-[11.5px] text-amber-900">
@@ -3558,6 +3597,11 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           <p className="text-[11px] leading-snug text-[#1A2530] mt-3">{BOQ_ESTIMATE_NOTICE}</p>
           <div className="text-[10px] text-slate-400 mt-1">Unit rates are your selling prices. The materials list shows quantities only; the client quote shows prices.</div>
         </fieldset>
+        </div>
+        {previewOpen && (
+          <QuotePreview doc={doc} output={outSet.output} onOutput={setOutput} onClose={() => setPreviewOpen(false)}
+            className="w-full lg:w-[44%] lg:min-w-[420px] lg:border-l lg:border-slate-200" />
+        )}
         </div>
 
         {/* Output: which document Download PDF / CSV produce, and its options. */}
@@ -3618,8 +3662,8 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           )}
         </div>
 
-        {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-3 border-t border-slate-200 shrink-0">
+        {/* Footer. Wraps on a phone, so Preview and the downloads stay in reach. */}
+        <div className="flex flex-wrap items-center justify-between gap-y-2 px-6 py-3 border-t border-slate-200 shrink-0">
           <div className={`flex gap-1 ${readOnly ? "invisible" : ""}`} aria-hidden={readOnly || undefined}>
             <button onClick={refresh} title="Re-count every drawing-linked quantity, replacing any you've typed"
               className="px-3 py-2 text-[10px] uppercase tracking-wider text-[#22808F] hover:bg-[#ECF8FA] rounded-md font-semibold flex items-center gap-1.5">
@@ -3630,7 +3674,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
               Reset to presets
             </button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
             {saveStatus && (
               <span className="flex items-center gap-1.5 min-w-0" data-quote-save={saveStatus.tone}>
                 <StatusPill tone={saveStatus.tone} text={saveStatus.text} title={saveStatus.detail} size="sm" onClick={saveStatus.onClick || null} />
@@ -3640,6 +3684,11 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
               </span>
             )}
             <button onClick={onClose} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md text-[10px] uppercase tracking-wider">Close</button>
+            <button onClick={() => setPreviewOpen(o => !o)} aria-pressed={previewOpen} data-quote-preview-toggle
+              title={previewOpen ? "Hide the preview" : "See exactly what Download PDF makes, without downloading"}
+              className="px-3 py-2 bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] rounded-md text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5">
+              {previewOpen ? <EyeOff size={12}/> : <Eye size={12}/>} {previewOpen ? "Hide preview" : "Preview"}
+            </button>
             <button onClick={downloadCSV} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-md text-[10px] uppercase tracking-wider font-semibold flex items-center gap-1.5"><Download size={12}/> CSV</button>
             <button onClick={downloadPDF} disabled={pdfBusy} style={pdfBusy ? { opacity: 0.6, cursor: "wait" } : undefined}
               className="px-4 py-2 bg-[var(--action)] text-[color:var(--action-ink)] rounded-md text-[10px] uppercase tracking-wider font-semibold hover:bg-[var(--action-hover)] flex items-center gap-1.5">

@@ -1,20 +1,20 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import { PAGE_W, PAGE_H, PAD_X, PAD_TOP, PAD_BOTTOM, INNER_W, ESTIMATE, paginate, pageUnits } from "@/lib/boqPages";
 
 /* ============================================================================
  * BOQ DOCUMENT PAGES -- renders a document from lib/boqOutputs.js (materials
  * list or client quote) as A4 pages (.boq-page) for the PDF export to capture.
+ * The Quote screen's preview (components/QuotePreview.jsx) shows these same
+ * pages, scaled down, so what's on screen is what the PDF is made from.
  *
  * Page breaks use MEASURED heights: every block is first laid out once, hidden,
  * at the page's content width, so a long spec that wraps onto several lines
  * pushes rows onto the next page instead of running off the bottom.
  * ========================================================================= */
 
-const PAGE_W = 794, PAGE_H = 1123, PAD_X = 46, PAD_TOP = 40, PAD_BOTTOM = 54;
-const INNER_W = PAGE_W - PAD_X * 2;
-// Usable height above the footer, with a little slack for rounding.
-const CONTENT_H = PAGE_H - PAD_TOP - PAD_BOTTOM - 12;
+// Page size, margins and page breaks: lib/boqPages.js (pure, tested).
 const TEAL = "#22808F";
 // Company logo in the header: a fixed height, width to suit (wide logos capped).
 const LOGO_H = 56, LOGO_MAX_W = 170;
@@ -154,60 +154,42 @@ function Totals({ t }) {
   );
 }
 
-// Flow the document into pages using measured heights. A section that spills
-// onto the next page repeats its title (marked "cont.") and column header.
-function paginate(doc, h) {
-  const pages = [];
-  let page = { preamble: true, chunks: [], totals: false };
-  let used = h.pre;
-  const flush = () => { pages.push(page); page = { preamble: false, chunks: [], totals: false }; used = 0; };
-
-  doc.sections.forEach((sec, si) => {
-    const head = h.head[si] ?? 50;
-    const rows = sec.rows.map((_, ri) => h.rows[si]?.[ri] ?? 28);
-    const sub = sec.subtotal != null ? (h.sub[si] ?? 30) : 0;
-    if (used + head + h.thead + (rows[0] ?? sub) > CONTENT_H && used > 0) flush();
-    let chunk = { si, continued: false, start: 0, end: 0, subtotal: false };
-    used += head + h.thead;
-    for (let ri = 0; ri < rows.length; ri++) {
-      if (used + rows[ri] > CONTENT_H && ri > chunk.start) {
-        chunk.end = ri; page.chunks.push(chunk); flush();
-        chunk = { si, continued: true, start: ri, end: ri, subtotal: false };
-        used = head + h.thead;
-      }
-      used += rows[ri];
-    }
-    chunk.end = rows.length;
-    if (sub) {
-      if (used + sub > CONTENT_H) {
-        page.chunks.push(chunk); flush();
-        chunk = { si, continued: true, start: rows.length, end: rows.length, subtotal: false };
-        used = head + h.thead;
-      }
-      chunk.subtotal = true;
-      used += sub;
-    }
-    page.chunks.push(chunk);
-  });
-  if (doc.totals) {
-    if (used + h.tot > CONTENT_H) flush();
-    page.totals = true;
-  }
-  pages.push(page);
-  return pages;
+// Notes for the client (client quote only): just above the totals. Gaps are
+// padding, not margins, so every one is part of a measured height; the box's
+// own height (heading, padding, border) is measured on its own, with no lines.
+function ClientNotes({ title, lines, start = 0, continued = false, measure = false }) {
+  return (
+    <div style={{ paddingTop: 16 }}>
+      <div style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: "12px 16px 8px", background: "#f8fafc" }}>
+        <div style={{ fontSize: 8.5, textTransform: "uppercase", letterSpacing: "0.1em", color: TEAL, fontWeight: 700, paddingBottom: 7 }}>
+          {title}{continued ? <span style={{ color: "#94a3b8" }}>  (cont.)</span> : null}
+        </div>
+        {lines.map((n, i) => (
+          <div key={start + i} data-m={measure ? `note-${start + i}` : undefined}
+            style={{ display: "flex", gap: 6, paddingBottom: 4, fontSize: 10.5, lineHeight: 1.45, color: "#334155" }}>
+            <span style={{ color: "#94a3b8" }}>•</span>
+            <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{n}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 }
-
-const ESTIMATE = { pre: 330, head: [], thead: 26, rows: [], sub: [], tot: 240 };
 
 export default function BoqDocPages({ doc }) {
   const measureRef = useRef(null);
   const [h, setH] = useState(ESTIMATE);
 
-  // Re-measure after every render; only store when something changed.
+  // Re-measure after every render; only store when something changed. In the
+  // Quote screen's preview these pages are shown scaled down, and a scaled box
+  // measures scaled: pageUnits puts every height back to full size, so the
+  // preview breaks pages exactly where the PDF does (lib/boqPages.js).
   useLayoutEffect(() => {
     const el = measureRef.current;
     if (!el) return;
-    const ht = (sel) => { const n = el.querySelector(sel); return n ? n.getBoundingClientRect().height : 0; };
+    const w = el.getBoundingClientRect().width;
+    if (!w) return; // not laid out right now: keep the last measurement
+    const ht = (sel) => { const n = el.querySelector(sel); return n ? pageUnits(n.getBoundingClientRect().height, w) : 0; };
     const next = {
       pre: ht('[data-m="pre"]'),
       thead: ht('[data-m="thead"]') || 26,
@@ -215,6 +197,8 @@ export default function BoqDocPages({ doc }) {
       head: doc.sections.map((_, si) => ht(`[data-m="head-${si}"]`)),
       rows: doc.sections.map((sec, si) => sec.rows.map((_, ri) => ht(`[data-m="row-${si}-${ri}"]`))),
       sub: doc.sections.map((_, si) => ht(`[data-m="sub-${si}"]`)),
+      notesHead: doc.clientNotes ? ht('[data-m="notes-head"]') : 0,
+      noteLines: (doc.clientNotes?.lines || []).map((_, i) => ht(`[data-m="note-${i}"]`)),
     };
     setH(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   });
@@ -244,6 +228,12 @@ export default function BoqDocPages({ doc }) {
             )}
           </div>
         ))}
+        {doc.clientNotes && (
+          <>
+            <div data-m="notes-head"><ClientNotes title={doc.clientNotes.title} lines={[]} /></div>
+            <ClientNotes title={doc.clientNotes.title} lines={doc.clientNotes.lines} measure />
+          </>
+        )}
         {doc.totals && <div data-m="tot"><Totals t={doc.totals} /></div>}
       </div>
 
@@ -267,6 +257,10 @@ export default function BoqDocPages({ doc }) {
               </div>
             );
           })}
+          {pg.notes && (
+            <ClientNotes title={doc.clientNotes.title} lines={doc.clientNotes.lines.slice(pg.notes.start, pg.notes.end)}
+              start={pg.notes.start} continued={pg.notes.continued} />
+          )}
           {pg.totals && <Totals t={doc.totals} />}
 
           {/* Footer on every page, inside the bottom padding. */}
