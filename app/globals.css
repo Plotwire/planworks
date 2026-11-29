@@ -248,3 +248,79 @@ html.dark .pw-card { box-shadow: 0 1px 2px rgba(0,0,0,.4); }
 .pw-table td { padding: 11px 12px; border-bottom: 1px solid var(--pw-line-2); vertical-align: top; }
 .pw-table tr.is-total td { font-weight: 700; border-top: 2px solid var(--pw-line); border-bottom: 0; }
 .pw-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ============================================================================
+ * THE LEFT RAIL (components/shell/AppRail.jsx), the same in every section --
+ * the dashboard's rail, moved here (app consistency, batch 2).
+ * Mouse: teal icons; hovering anywhere on an item slides out a teal pill with
+ * its name, over the page (it never pushes the page sideways), in about
+ * 150 ms, and back when the mouse leaves. Touch (no hover): the teal icon
+ * with its short name underneath, always shown. The page you're on stays
+ * highlighted.
+ * ========================================================================== */
+.pw-rail { width: 74px; flex-shrink: 0; align-self: stretch; background: var(--pw-navy); display: flex; flex-direction: column;
+  align-items: center; padding: 18px 0; gap: 6px; position: relative; z-index: 30; box-sizing: border-box;
+  font-family: var(--pw-font); }
+.pw-rail * { box-sizing: border-box; }
+.pw-rail::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 1px; background: rgba(255,255,255,.05); }
+.pw-rail-brand { width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; background: linear-gradient(150deg,var(--pw-teal),var(--teal-700));
+  display: grid; place-items: center; margin-bottom: 18px; box-shadow: 0 6px 16px -4px rgba(63,183,201,.5); cursor: pointer; }
+.pw-rail-brand svg { width: 22px; height: 22px; }
+.pw-rail .navitem { position: relative; display: block; width: 52px; height: 48px; flex-shrink: 0; cursor: pointer; color: var(--pw-teal);
+  outline: none; border-radius: 12px; text-decoration: none; }
+.pw-rail .navpill { position: absolute; left: 0; top: 0; height: 48px; max-width: 52px; display: flex; align-items: center; gap: 12px;
+  padding-left: 16px; overflow: hidden; white-space: nowrap; border-radius: 12px;
+  transition: max-width .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease; }
+.pw-rail .navpill svg { width: 20px; height: 20px; flex-shrink: 0; }
+.pw-rail .navname { font-family: var(--pw-font); font-size: 14px; font-weight: 600; padding-right: 18px; opacity: 0; transition: opacity .15s ease; }
+.pw-rail .navshort { display: none; }
+.pw-rail .navitem.active .navpill { background: rgba(63,183,201,.18); color: #5FD0E0; box-shadow: inset 0 0 0 1.5px rgba(63,183,201,.55); }
+.pw-rail .navitem.active::before { content: ""; position: absolute; left: -11px; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--pw-teal); }
+@media (hover: hover) and (pointer: fine) {
+  .pw-rail .navitem:hover .navpill, .pw-rail .navitem:focus-visible .navpill { max-width: 260px; background: var(--action); color: #fff; box-shadow: 0 10px 24px -10px rgba(0,0,0,.55); z-index: 5; }
+  .pw-rail .navitem.is-open .navpill { background: var(--action); color: #fff; }
+  .pw-rail .navitem:hover .navname, .pw-rail .navitem:focus-visible .navname { opacity: 1; }
+}
+@media (hover: none), (pointer: coarse) {
+  .pw-rail .navitem { width: 64px; height: auto; min-height: 52px; padding: 6px 0 5px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+  .pw-rail .navpill { position: static; height: auto; max-width: none; padding: 0; overflow: visible; background: none; box-shadow: none; }
+  .pw-rail .navname { display: none; }
+  .pw-rail .navshort { display: block; font-size: 10px; font-weight: 600; line-height: 1.1; color: #9fd8e2; text-align: center; white-space: nowrap; }
+  .pw-rail .navitem.active { background: rgba(63,183,201,.18); box-shadow: inset 0 0 0 1.5px rgba(63,183,201,.55); }
+  .pw-rail .navitem.active .navpill { background: none; box-shadow: none; }
+  .pw-rail .navitem.active::before { left: -5px; }
+  .pw-rail .navitem.is-open { background: var(--action); }
+  .pw-rail .navitem.is-open, .pw-rail .navitem.is-open .navshort { color: #fff; }
+}
+@media (max-width: 720px) and (hover: none), (max-width: 720px) and (pointer: coarse) {
+  .pw-rail .navitem { width: 56px; }
+  .pw-rail .navshort { font-size: 9px; letter-spacing: -.01em; }
+  .pw-rail .navitem.active::before { left: -2px; }
+}
+.pw-rail-spacer { flex: 1; }
+.pw-rail-avatar { width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--pw-navy-2); border: 1.5px solid var(--pw-navy-line);
+  color: #cdd6e0; display: grid; place-items: center; font-weight: 600; font-size: 13px; font-family: var(--pw-font-head); margin-top: 6px; }
+
+/* Help, at the foot of the rail (components/shell/HelpMenu.jsx). */
+.pw-help-wrap { position: relative; }
+.pw-help-menu { position: absolute; left: calc(100% + 24px); bottom: 0; z-index: 40; width: 260px; background: var(--pw-surface);
+  border: 1px solid var(--pw-line); border-radius: 12px; padding: 6px; box-shadow: 0 18px 40px -12px rgba(11,17,23,.4); }
+.pw-help-head { font-family: var(--pw-font-mono); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--pw-muted); padding: 8px 10px 6px; }
+.pw-help-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--pw-ink); font: 500 13.5px var(--pw-font); cursor: pointer; }
+.pw-help-item svg { width: 18px; height: 18px; flex: none; color: var(--teal-700); }
+.pw-help-item:hover, .pw-help-item:focus-visible { background: rgba(63,183,201,.14); outline: none; }
+.pw-help-back { position: fixed; inset: 0; z-index: 60; background: rgba(11,17,23,.55); display: grid; place-items: center; padding: 20px; }
+.pw-help-note { width: 100%; max-width: 460px; background: var(--pw-surface); color: var(--pw-ink); border: 1px solid var(--pw-line); border-radius: 16px;
+  padding: 22px; box-shadow: 0 24px 60px -12px rgba(11,17,23,.45); font-family: var(--pw-font); text-align: left; }
+.pw-help-title { margin: 0 0 8px; font-family: var(--pw-font-head); font-size: 17px; font-weight: 600; line-height: 1.3; }
+.pw-help-note ol { margin: 4px 0 12px; padding-left: 22px; list-style: decimal; font-size: 13.5px; line-height: 1.5; color: var(--pw-ink-2); }
+.pw-help-note li { margin-bottom: 6px; padding-left: 2px; }
+.pw-help-note p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; color: var(--pw-ink-2); }
+.pw-help-note b { color: var(--pw-ink); font-weight: 600; }
+.pw-help-note .pw-help-why { font-size: 12.5px; color: var(--pw-muted); }
+.pw-help-actions { display: flex; justify-content: flex-end; margin-top: 18px; }
+.pw-help-actions .pw-btn { height: 38px; padding: 0 18px; font-size: 13px; border-radius: 10px; }
+@media (max-width: 720px) { .pw-help-menu { width: 230px; } }
+/* Small screens: a narrower rail (as the dashboard's always was). */
+@media (max-width: 720px) { .pw-rail { width: 60px; } }
