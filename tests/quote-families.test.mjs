@@ -309,9 +309,9 @@ test("switching: anything that changes is listed for the preview", () => {
   const ch = NOW.groupingChanges(old, grouped);
   // Two exit sign lines with different prices become one price: the first
   // line on the old quote (arrow right, £32) wins, and the left arrows change.
-  assert.deepEqual(ch.find((c) => c.symbolId === "em_exit_l"), { kind: "price", symbolId: "em_exit_l", qty: 2, before: 30, after: 32 });
+  assert.deepEqual(ch.find((c) => c.symbolId === "em_exit_l"), { kind: "price", symbolId: "em_exit_l", qty: 2, before: 30, after: 32, from: "Exit sign, arrow left", to: "Emergency exit signs", toFamily: true });
   assert.equal(ch.some((c) => c.symbolId === "em_exit_r"), false);
-  assert.deepEqual(ch.find((c) => c.symbolId === "sec_pir"), { kind: "price", symbolId: "sec_pir", qty: 1, before: 45, after: 0 });
+  assert.deepEqual(ch.find((c) => c.symbolId === "sec_pir"), { kind: "price", symbolId: "sec_pir", qty: 1, before: 45, after: 0, from: "PIR lighting sensor", to: "Intruder PIR", toFamily: false });
   assert.deepEqual(ch.find((c) => c.kind === "typed"), { kind: "typed", item: "Double sockets", typed: "6" });
   assert.deepEqual(ch.find((c) => c.kind === "backbox"), { kind: "backbox", item: "25mm back boxes", qty: 20, rate: 0.8 });
   assert.equal(fam(grouped, "backbox").rate, 0.8);
@@ -327,4 +327,42 @@ test("every symbol a family, link or back box names is in the library, and each 
     assert.ok(v === null || f.variants.some((x) => x.key === v), `${id}: unknown version ${v}`);
   }
   for (const ids of Object.values(FAM.GROUPED_LINKS)) for (const id of ids) assert.equal(seen.has(id), false, `${id} is in a family and a line`);
+});
+
+// ---- The screens (checked in the source; they need a browser) ---------------------
+import { readFileSync } from "node:fs";
+const src = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+test("the Quote screen: Switch to grouped quote only on an old quote, with a preview before anything changes", () => {
+  const q = src("components/SheetParts.jsx");
+  const boq = q.slice(q.indexOf("export function BillOfQuantities"), q.indexOf("export function MetaEditor"));
+  // Every change re-works the family lines; an old quote goes through untouched.
+  assert.match(boq, /const setBoq = \(next\) => setBoqState\(\(b\) => applyFamilies\(typeof next === "function" \? next\(b\) : next\)\);/);
+  // The button: old layout, not read-only.
+  assert.match(boq, /\{!grouped && !readOnly && \([\s\S]{0,400}data-old-layout[\s\S]{0,700}onClick=\{openSwitch\}[^>]*>Switch to grouped quote<\/button>/);
+  // Opening it only works the grouped version out; Switch is what saves it.
+  const open = boq.slice(boq.indexOf("const openSwitch = () => {"), boq.indexOf("const confirmSwitch"));
+  assert.doesNotMatch(open, /setBoq\(/);
+  assert.match(open, /groupBoq\(boq, project, SYMBOL_META, findSymbol, boqPrefs\)/);
+  assert.match(boq, /const confirmSwitch = \(\) => \{\n\s*if \(!switchView\) return;\n\s*setBoq\(switchView\.next\);/);
+  // Back to the old layout: exactly the quote kept from before switching.
+  assert.match(boq, /setBoq\(boq\.prevLayout\);/);
+  // The preview shows the same pages Download PDF makes, the totals and the changes.
+  const dialog = q.slice(q.indexOf("function SwitchToGrouped"), q.indexOf("export function MetaEditor"));
+  assert.match(dialog, /<QuotePreview doc=\{doc\}/);
+  assert.match(dialog, /Keep the old layout/);
+  assert.match(dialog, /data-switch-totals/);
+});
+
+test("the Quote screen: Finish and Back box material for the whole quote, on grouped quotes only", () => {
+  const q = src("components/SheetParts.jsx");
+  assert.match(q, /\{grouped && \(\n\s*<div data-quote-settings/);
+  assert.match(q, /\{SETTINGS\.map\(\(s\) => \(/);
+});
+
+test("the Presets page saves the Finish and Back box material defaults with the presets", () => {
+  const q = src("components/SheetParts.jsx");
+  const ed = q.slice(q.indexOf("export function BoqTemplateEditor"), q.indexOf("export function BillOfQuantities"));
+  assert.match(ed, /onSave\(templateForSaving\(t\), \{ \.\.\.\(savedPrefs \|\| \{\}\), vatOn: v, \.\.\.d \}\)/);
+  assert.match(ed, /<FamilyPanel line=\{it\} presets settings=\{defaults\}/);
 });

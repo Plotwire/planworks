@@ -3904,7 +3904,11 @@ function SwitchToGrouped({ view, was, docOpts, gbp, onOutput, onCancel, onConfir
   const before = boqTotals(was), after = boqTotals(next);
   const linesOf = (b) => b.sections.reduce((n, s) => n + s.items.filter((it) => hasQty(it)).length, 0);
   const doc = output === "quote" ? quoteDoc(next, docOpts) : materialsDoc(next, { ...docOpts, notice: BOQ_ESTIMATE_NOTICE });
-  const symbolName = (id) => { const s = findSymbol(id); return `${(s && s.name) || SYMBOL_META[id]?.description || id}${s?.code ? ` (${s.code})` : ""}`; };
+  const symbolName = (id) => {
+    const s = findSymbol(id);
+    const name = (s && s.name) || SYMBOL_META[id]?.description || id;
+    return s?.code && !name.includes(`(${s.code})`) ? `${name} (${s.code})` : name;
+  };
   const each = (v) => (v == null ? null : `${gbp(v)} each`);
   const same = Math.abs(before.net - after.net) < 0.005;
   return (
@@ -3930,7 +3934,12 @@ function SwitchToGrouped({ view, was, docOpts, gbp, onOutput, onCancel, onConfir
               <ul className="mt-1 list-disc pl-5 space-y-1" data-switch-changes>
                 {changes.map((c, i) => (
                   <li key={i}>
-                    {c.kind === "price" && <><b className="text-pw-ink">{symbolName(c.symbolId)} &times;{c.qty}</b>: {each(c.before) || "not on the quote before"} &rarr; {each(c.after) || "not on the quote now"}{c.before != null && c.after != null ? ". One price now covers these versions; you can give a version its own price on the grouped line." : "."}</>}
+                    {c.kind === "price" && <>
+                      <b className="text-pw-ink">{symbolName(c.symbolId)} &times;{c.qty}</b>:{" "}
+                      {c.from ? <>{each(c.before)} on &ldquo;{c.from}&rdquo;</> : "not on the quote before"} &rarr;{" "}
+                      {c.to ? <>{each(c.after)} on &ldquo;{c.to}&rdquo;</> : "not on the quote now"}.
+                      {c.toFamily ? " Open that line to give it its own price." : c.to && !c.after ? " A line of its own starts with no price." : ""}
+                    </>}
                     {c.kind === "typed" && <><b className="text-pw-ink">{c.item}</b>: you&rsquo;d typed {c.typed}; the grouped line uses the drawing&rsquo;s count. You can type a count in its breakdown.</>}
                     {c.kind === "backbox" && <><b className="text-pw-ink">{c.item}</b> ({String(c.qty ?? "").trim() || "no qty"} at {gbp(parseNum(c.rate).value)}) is replaced by one Back boxes line, counted from the accessories drawn.</>}
                   </li>

@@ -166,7 +166,7 @@ export default function FamilyPanel({ line, boq = null, settings = null, onChang
                   )}
                   {opt.priced ? (
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-pw-muted">+&pound; each{opt.appliesTo ? ` (${opt.appliesTo.map((k) => def.variants.find((v) => v.key === k)?.label.toLowerCase()).join(", ")} only)` : ""}:</span>
+                      <span className="text-pw-muted">+&pound; each{opt.appliesTo ? ` (only on: ${opt.appliesTo.map((k) => def.variants.find((v) => v.key === k)?.label).join(", ")})` : ""}:</span>
                       {opt.values.map((v) => (
                         <label key={v.key} className="inline-flex items-center gap-1">
                           <span className="text-[11px]">{v.label}</span>
