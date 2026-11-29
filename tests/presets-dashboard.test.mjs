@@ -76,12 +76,14 @@ test("a drawing from before copies existed takes the presets of the moment, as b
 test("the account's last export choice still applies to a drawing with its own copy", () => {
   const drawing = { quotePresets: presetsSnapshot(null, { vatOn: true }) };
   const start = quoteStartPresets(drawing, null, { vatOn: false, quote: { preset: "summary" } });
-  assert.deepEqual(start.prefs, { vatOn: true, quote: { preset: "summary" } });
+  // (and the copy's quote-wide Finish and Back box material, lib/quoteFamilies.js)
+  assert.deepEqual(start.prefs, { vatOn: true, quote: { preset: "summary" }, finish: "white", boxMaterial: "metal_flush" });
 });
 
 test("a started quote is the drawing's own: never rebuilt from presets on opening", () => {
   const src = read("components/SheetParts.jsx");
-  const open = src.slice(src.indexOf("const [boq, setBoq] = useState(() => {"), src.indexOf("return reconcileBoq(base, project"));
+  const open = src.slice(src.indexOf("const [boq, setBoqState] = useState(() => {"), src.indexOf("return reconcileBoq(base, project"));
+  assert.ok(open.length > 100);
   assert.match(open, /project\.boq\s*\?\s*addMissingLabour\(project\.boq,/);
   assert.match(open, /buildInitialBoq\(project, SYMBOL_META, findSymbol, start\.template, start\.prefs\)/);
 });

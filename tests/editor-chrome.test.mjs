@@ -58,9 +58,11 @@ test("the Quote window: the app's buttons, and its colours follow dark mode", ()
   const q = quote();
   assert.match(q, /<button onClick=\{onClose\} className="pw-btn is-plain is-sm">Close<\/button>/);
   assert.match(q, /<button onClick=\{downloadCSV\} className="pw-btn is-plain is-sm">/);
-  assert.equal((q.match(/className="pw-btn is-primary is-sm"/g) || []).length, 3, "Preview, Download PDF, the save status action");
-  // No fixed light greys left but the dimmed backdrop behind the window.
-  assert.deepEqual(q.match(/slate-\d+(\/\d+)?/g), ["slate-900/40"]);
+  assert.equal((q.match(/className="pw-btn is-primary is-sm"/g) || []).length, 5,
+    "Preview, Download PDF, the save status action, Switch to grouped quote and its confirm (quote families)");
+  // No fixed light greys left but the dimmed backdrops behind the window and
+  // behind the Switch to grouped quote preview over it.
+  assert.deepEqual(q.match(/slate-\d+(\/\d+)?/g), ["slate-900/40", "slate-900/50"]);
   assert.doesNotMatch(q, /bg-white\b/);
   assert.doesNotMatch(read("components/QuotePreview.jsx"), /slate-|bg-white/);
 });

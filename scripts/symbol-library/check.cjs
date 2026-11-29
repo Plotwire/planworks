@@ -18,6 +18,8 @@ const { toPrims, extent } = require("./prims.cjs");
 const S = L.symbols();
 const Lib = L.library();
 const { SECONDFIX_SYMBOLS } = L.boq();
+// Product families on grouped quotes (lib/quoteFamilies.js).
+const F = require(path.join(L.ROOT, "lib/quoteFamilies.js"));
 
 // Master as it was just before the Symbol Library was merged (13 Oct 2026).
 // Pinned rather than "master": master now holds the library, so comparing
@@ -103,6 +105,21 @@ try {
 // 5. Presets, picks, BOQ links
 for (const p of Lib.PRESETS) for (const id of p.ids) if (!S.findSymbol(id)) err(`preset ${p.key} names unknown symbol ${id}`);
 for (const [k, list] of Object.entries(SECONDFIX_SYMBOLS)) for (const id of list) if (!S.findSymbol(id)) err(`BOQ line ${k} names unknown symbol ${id}`);
+{
+  // Grouped quotes: every symbol a family, a line or a back box names is real,
+  // and none is counted twice.
+  const seen = new Map();
+  for (const f of F.FAMILY_LIST) for (const id of Object.keys(f.symbols)) {
+    if (!S.findSymbol(id)) err(`quote family ${f.key} names unknown symbol ${id}`);
+    if (seen.has(id)) err(`${id} is in quote families ${seen.get(id)} and ${f.key}`);
+    seen.set(id, f.key);
+  }
+  for (const [k, list] of Object.entries(F.GROUPED_LINKS)) for (const id of list) {
+    if (!S.findSymbol(id)) err(`grouped BOQ line ${k} names unknown symbol ${id}`);
+    if (seen.has(id)) err(`${id} is in quote family ${seen.get(id)} and grouped line ${k}`);
+  }
+  for (const id of Object.keys(F.BOX_DEFAULTS)) if (!S.findSymbol(id)) err(`back box list names unknown symbol ${id}`);
+}
 if (Lib.allPicks().some((id) => S.findSymbol(id).draft)) err("a draft symbol can be ticked");
 if (Lib.pickerGroups(cat.filter((s) => s.draft).map((s) => s.id)).length) err("draft symbols reach the picker");
 if (Lib.picksFromSettings(undefined).some((id) => !originalIds.has(id))) err("a new symbol reaches the picker of an account that hasn't ticked it");
