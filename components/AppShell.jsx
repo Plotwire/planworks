@@ -622,7 +622,7 @@ function AppGates({ children, onOperative }) {
 
   // A Timesheets operative: their own screen and nothing else, before the
   // customer terms, billing and company details.
-  if (operative) return <OperativeApp user={session.user} />;
+  if (operative) return <OperativeApp user={session.user} theme={theme} onToggleTheme={toggleTheme} />;
 
   // Signed in — the terms come first, before the paywall and everything else.
   if (termsStep === "unknown") return <Splash />;

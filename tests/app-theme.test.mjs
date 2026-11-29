@@ -65,6 +65,7 @@ test("the sign-in and Subscribe screens' style names are fenced in", () => {
       .map((m) => m[1].trim()).filter((s) => s && !s.startsWith("@"))
       .flatMap((s) => s.split(",").map((x) => x.trim()));
     assert.ok(selectors.length > 30, file);
-    for (const s of selectors) assert.ok(s === root || s.startsWith(`${root} `) || s.startsWith(`${root}:`) || s.startsWith(`${root}.`), `${file}: ${s}`);
+    // (Dark-mode rules start with html.dark, then the same root.)
+    for (const s of selectors.map((x) => x.replace(/^html\.dark /, ""))) assert.ok(s === root || s.startsWith(`${root} `) || s.startsWith(`${root}:`) || s.startsWith(`${root}.`), `${file}: ${s}`);
   }
 });

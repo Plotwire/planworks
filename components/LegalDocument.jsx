@@ -78,4 +78,18 @@ const CSS = `
 .legal-body table{border-collapse:collapse; margin:0 0 16px; width:100%}
 .legal-body th,.legal-body td{border:1px solid #E6EBF1; padding:6px 10px; text-align:left; vertical-align:top}
 @media (max-width:560px){ .legal-main{padding:28px 16px 56px} .legal-top{padding:14px 16px} }
+/* Dark mode (the app's light/dark setting, kept when signed out): the app's
+   shared colours. Light mode is as it was. */
+html.dark .legal-root{background:var(--pw-paper); color:var(--pw-ink)}
+html.dark .legal-top{background:var(--pw-surface); border-bottom-color:var(--pw-line)}
+html.dark .legal-brand{color:var(--pw-ink)}
+html.dark .legal-brand b{color:var(--pw-teal)}
+html.dark .legal-nav a{color:var(--pw-ink-2)}
+html.dark .legal-nav a:hover, html.dark .legal-nav a[aria-current="page"]{color:var(--pw-teal)}
+html.dark .legal-version{color:var(--pw-muted)}
+html.dark .legal-body{color:var(--pw-ink-2)}
+html.dark .legal-body h2{color:var(--pw-ink)}
+html.dark .legal-body a{color:var(--pw-teal)}
+html.dark .legal-body blockquote{background:var(--pw-surface)}
+html.dark .legal-body th, html.dark .legal-body td{border-color:var(--pw-line)}
 `;
