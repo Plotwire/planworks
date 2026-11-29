@@ -826,17 +826,18 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
       // names column lands on the wrong side), and the buttons, tabs and hints
       // (data-html2canvas-ignore) are left out.
       const canvas = await html2canvas(card, {
-        scale: 2, backgroundColor: P.surface, useCORS: true, windowWidth: 1400, scrollX: 0, scrollY: 0,
+        scale: 2, backgroundColor: P.surface, useCORS: true, windowWidth: 1500, scrollX: 0, scrollY: 0,
         onclone: (doc, el) => {
           const css = doc.createElement("style");
-          css.textContent = ".wp-shot{position:absolute !important;left:0 !important;top:0 !important;width:1300px !important;height:auto !important;margin:0 !important;box-shadow:none !important}"
+          css.textContent = ".wp-shot{position:absolute !important;left:0 !important;top:0 !important;width:1400px !important;height:auto !important;margin:0 !important;box-shadow:none !important}"
             + ".wp-shot .wp-grid{max-height:none !important;overflow:visible !important}"
             + ".wp-shot .wp-stick{position:relative !important;left:auto !important;top:auto !important}"
             + ".wp-shot .wp-wt{min-width:0 !important;text-align:right !important}";
           doc.head.appendChild(css);
           el.classList.add("wp-shot");
           doc.body.appendChild(el);
-          // A day with a lot of people is wider than 1300px: widen to fit.
+          // A week of long days, or a day with a lot of people, is wider than
+          // 1400px: widen to fit.
           const grid = el.querySelector(".wp-grid");
           if (grid && grid.scrollWidth > grid.clientWidth) el.style.setProperty("width", (el.offsetWidth + grid.scrollWidth - grid.clientWidth) + "px", "important");
         },
@@ -860,7 +861,10 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
     finally { metricsFix.remove(); }
   };
 
-  const navBtn = (disabled) => ({ fontFamily: COND, fontWeight: 600, fontSize: 14, padding: "6px 12px", borderRadius: 6, cursor: "pointer", background: "rgba(255,255,255,.14)", color: P.headerText, border: "1px solid rgba(255,255,255,.35)", opacity: disabled ? 0.35 : 1, pointerEvents: disabled ? "none" : "auto" });
+  // Prev / Next on the navy header: the dashboard hero's light outline buttons.
+  const navBtn = (disabled) => ({ fontFamily: FONTS, fontWeight: 600, fontSize: 13.5, height: 36, padding: "0 13px", borderRadius: 9, cursor: "pointer", background: "rgba(255,255,255,.08)", color: "#e7eef4", border: "1px solid rgba(255,255,255,.18)", opacity: disabled ? 0.35 : 1, pointerEvents: disabled ? "none" : "auto" });
+  // Week and day tabs: the app's tabs (as on Timesheets), the one showing teal.
+  const tabStyle = (on, hot) => ({ flex: "none", fontFamily: FONTS, fontWeight: 600, fontSize: 13, height: 34, padding: "0 13px", borderRadius: 9, cursor: "pointer", lineHeight: 1.2, whiteSpace: "nowrap", background: on ? "var(--action)" : hot ? P.drop : P.surface, color: on ? "var(--action-ink)" : P.ink2, border: (hot ? "2px dashed " : "1px solid ") + (on ? "var(--action)" : hot ? P.accent2 : P.line) });
   const dayFlex = (narrow) => ({ flex: narrow ? ".72 1 0" : "1 1 0" });
   const fieldStyle = { width: "100%", fontFamily: FONTS, fontSize: 14, padding: "8px 10px", border: "1px solid " + P.line, borderRadius: 7, background: P.surface, color: P.ink, boxSizing: "border-box" };
 
@@ -943,8 +947,8 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         }}
         onDoubleClick={(ev) => { if (empty(ev.target)) openQuickAdd(c.id, d.iso); }}
         style={{
-          ...(dayView ? { flex: "1 1 0", minWidth: 210, minHeight: "48vh", padding: "9px 9px 2px" } : { ...dayFlex(d.narrow), minWidth: 0, padding: "7px 7px 2px", minHeight: 82 }),
-          borderRight: "2px solid " + P.rowSep, touchAction: "manipulation",
+          ...(dayView ? { flex: "1 1 0", minWidth: 210, minHeight: "48vh", padding: "10px 10px 2px" } : { ...dayFlex(d.narrow), minWidth: 0, padding: "8px 8px 2px", minHeight: 96 }),
+          borderRight: "1px solid " + P.rowSep, touchAction: "manipulation",
           cursor: readOnly || paused ? "default" : "cell",
           background: isOver || rz ? P.drop : d.isToday && !dayView ? P.today : d.narrow && !dayView ? P.cellNarrow : P.cell,
           outline: isOver || rz ? "2.5px dashed " + P.accent2 : "none", outlineOffset: -4,
@@ -952,7 +956,7 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         {out}
         {qa && <QuickAdd P={P} onSave={saveQuickAdd} onCancel={() => setQuickAdd(null)}
           onMore={(site, t) => { setQuickAdd(null); openNew(c.id, d.iso, { site, t }); }} />}
-        {!readOnly && !paused && !qa && <div className="wp-add" data-html2canvas-ignore style={{ textAlign: "center", color: P.muted, fontFamily: COND, fontWeight: 600, fontSize: 13, padding: "2px 0 4px", cursor: "pointer" }}>+ add job</div>}
+        {!readOnly && !paused && !qa && <div className="wp-add" data-html2canvas-ignore style={{ textAlign: "center", color: P.muted, fontFamily: FONTS, fontWeight: 600, fontSize: 12.5, padding: "2px 0 6px", cursor: "pointer" }}>+ add job</div>}
       </div>
     );
   };
@@ -963,9 +967,9 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
     const isOver = over && over.kind === "tray";
     const dragId = dragging ? dragging.job.id : null;
     return (
-      <aside className="wp-tray" data-drop-tray aria-label="Unscheduled jobs" style={{ width: 252, flex: "none", alignSelf: "flex-start", background: P.surface, border: (isOver ? "2.5px dashed " : "1px solid ") + (isOver ? P.accent2 : P.line), borderRadius: 14, overflow: "hidden", boxShadow: dark ? "0 16px 44px -22px rgba(0,0,0,.6)" : "0 16px 44px -22px rgba(20,40,50,.35)" }}>
-        <div style={{ background: P.header, color: P.headerText, padding: "14px 16px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <span style={{ fontFamily: COND, fontWeight: 700, fontSize: 18, letterSpacing: ".03em", textTransform: "uppercase" }}>Unscheduled</span>
+      <aside className="wp-tray" data-drop-tray aria-label="Unscheduled jobs" style={{ width: 272, flex: "none", alignSelf: "flex-start", background: P.surface, border: (isOver ? "2.5px dashed " : "1px solid ") + (isOver ? P.accent2 : P.line), borderRadius: 16, overflow: "hidden", boxShadow: dark ? "0 1px 2px rgba(0,0,0,.4)" : "0 1px 2px rgba(16,28,40,.04), 0 12px 32px -20px rgba(16,28,40,.22)" }}>
+        <div style={{ background: P.header, color: P.headerText, padding: "13px 16px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <span style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 16 }}>Unscheduled</span>
           <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={{ font: "700 12px " + FONTS, background: P.accent, color: P.accentInk, borderRadius: 999, padding: "2px 8px" }}>{loose.length}</span>
             <button type="button" onClick={toggleTray} aria-label="Hide the Unscheduled tray" style={{ background: "transparent", border: 0, color: P.headerSub, fontSize: 20, lineHeight: 1, cursor: "pointer" }}>{"×"}</button>
@@ -978,7 +982,7 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
               <JobCard j={j} cdef={CDEF} P={P} dark={dark} interactive state={j.id === dragId ? "source" : drag.lifted === j.id ? "lifted" : null} handlers={cardHandlers(j)} />
             </div>
           ))}
-          {!paused && <button type="button" onClick={() => openNew((roster[0] || {}).id, null)} style={{ width: "100%", marginTop: 4, fontFamily: COND, fontWeight: 700, fontSize: 13.5, padding: "8px 10px", borderRadius: 8, cursor: "pointer", background: "transparent", color: P.accent2, border: "1.5px dashed " + P.accent2 }}>+ Add unscheduled job</button>}
+          {!paused && <button type="button" onClick={() => openNew((roster[0] || {}).id, null)} style={{ width: "100%", marginTop: 4, fontFamily: FONTS, fontWeight: 600, fontSize: 13, padding: "9px 10px", borderRadius: 10, cursor: "pointer", background: "transparent", color: dark ? P.accent : "#22808F", border: "1.5px dashed " + P.accent2 }}>+ Add unscheduled job</button>}
         </div>
       </aside>
     );
@@ -1017,14 +1021,15 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         .wp-dragging .wp-cell .wp-add{opacity:0}
         .wp-card:focus-visible{outline:2.5px solid ${P.accent};outline-offset:2px}
         .wp-field:focus{outline:none;border-color:${P.accent2};box-shadow:0 0 0 3px ${dark ? "rgba(63,183,201,.22)" : "rgba(44,151,168,.16)"}}
-        .wp-tool{display:inline-flex;align-items:center;font-family:${COND};font-weight:700;font-size:14px;letter-spacing:.02em;padding:9px 14px;border-radius:8px;cursor:pointer;background:${P.surface};color:${P.ink};border:1px solid ${P.line}}
-        .wp-tool:hover{border-color:${P.accent2}}
-        .wp-tool[aria-pressed="true"]{border-color:${P.accent2};color:${P.accent2}}
+        .wp-tool{display:inline-flex;align-items:center;gap:7px;height:40px;font-family:${FONTS};font-weight:600;font-size:13.5px;padding:0 14px;border-radius:10px;cursor:pointer;background:${P.surface};color:${P.ink2};border:1px solid ${P.line};transition:border-color .15s ease,color .15s ease}
+        .wp-tool:hover{border-color:${P.accent2};color:${P.ink}}
+        .wp-tool[aria-pressed="true"]{border-color:${P.accent2};color:${P.ink};background:${P.today}}
         .wp-checking:not(:empty){opacity:0;animation:wp-fade .3s ease 1.5s forwards}
         @keyframes wp-fade{to{opacity:1}}
-        .wp-seg{display:inline-flex;border:1px solid ${P.line};border-radius:8px;overflow:hidden;background:${P.surface}}
-        .wp-seg button{font-family:${COND};font-weight:700;font-size:14px;padding:9px 15px;border:0;background:transparent;color:${P.ink2};cursor:pointer}
-        .wp-seg button[aria-pressed="true"]{background:${P.accent2};color:#fff}
+        .wp-seg{display:inline-flex;height:40px;border:1px solid ${P.line};border-radius:10px;overflow:hidden;background:${P.surface}}
+        .wp-seg button{font-family:${FONTS};font-weight:600;font-size:13.5px;padding:0 15px;border:0;background:transparent;color:${P.ink2};cursor:pointer}
+        .wp-seg button[aria-pressed="true"]{background:var(--action);color:var(--action-ink)}
+        .wp-share{height:40px !important;padding:0 16px !important;font-size:13.5px !important}
         .wp-grip{opacity:0;transition:opacity .12s;background:${P.accent2};color:#fff}
         .wp-card:hover .wp-grip,.wp-grip[data-multi]{opacity:1}
         @media (hover:none){.wp-grip{opacity:1;background:transparent;color:${P.muted}}.wp-grip[data-multi]{background:${P.accent2};color:#fff}}
@@ -1043,7 +1048,7 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         {showTray && (
           <button type="button" className="wp-tool" data-drop-tray={!trayOpen ? "" : undefined} aria-pressed={trayOpen} onClick={toggleTray}
             style={over && over.kind === "tray" && !trayOpen ? { borderStyle: "dashed", borderColor: P.accent2, background: P.drop } : undefined}>
-            {"Unscheduled"}<span style={{ marginLeft: 7, font: "700 11.5px " + FONTS, background: loose.length ? P.accent : P.line2, color: loose.length ? P.accentInk : P.muted, borderRadius: 999, padding: "1px 7px" }}>{loose.length}</span>
+            {"Unscheduled"}<span style={{ font: "700 11.5px " + FONTS, background: loose.length ? P.accent : P.line2, color: loose.length ? P.accentInk : P.muted, borderRadius: 999, padding: "2px 8px" }}>{loose.length}</span>
           </button>
         )}
         {/* This device's copy is showing while the server answers: said only if it's slow. */}
@@ -1053,12 +1058,12 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         ) : (
           <>
             <span className="wp-hint" style={{ fontSize: 12.5, color: P.muted }}>{"Send the lads a view-only link, or share this " + (view === "day" ? "day" : "week") + " as an image."}</span>
-            <button onClick={openShare} style={{ fontFamily: COND, fontWeight: 700, fontSize: 14, letterSpacing: ".02em", padding: "9px 18px", borderRadius: 8, cursor: "pointer", background: P.surface, color: P.accent2, border: "1px solid " + P.accent2 }}>
+            <button type="button" onClick={openShare} className="pw-btn is-primary wp-share">
               {"Get view-only link ▸"}
             </button>
           </>
         )}
-        <button onClick={exportImage} style={{ fontFamily: COND, fontWeight: 700, fontSize: 14, letterSpacing: ".02em", padding: "9px 18px", borderRadius: 8, cursor: "pointer", background: P.accent2, color: "#fff", border: "1px solid " + P.accent2 }}>
+        <button type="button" onClick={exportImage} className="pw-btn is-primary wp-share">
           {exporting ? "Preparing image…" : (view === "day" ? "Share this day as image ▸" : "Share this week as image ▸")}
         </button>
       </div>
@@ -1081,25 +1086,27 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
       )}
 
       <div className="wp-boardwrap" style={{ width: "100%", display: "flex", gap: 14, alignItems: "flex-start" }}>
-      <div ref={cardRef} className="wp-board" style={{ flex: "1 1 auto", minWidth: 0, width: "100%", background: P.surface, border: "1px solid " + P.line, borderRadius: 14, overflow: "hidden", boxShadow: dark ? "0 16px 44px -22px rgba(0,0,0,.6)" : "0 16px 44px -22px rgba(20,40,50,.35)" }}>
-        <div style={{ background: P.header, color: P.headerText, padding: "18px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 13 }}>
-            <span style={{ fontFamily: COND, fontWeight: 700, fontSize: 26, letterSpacing: ".02em", textTransform: "uppercase" }}>{settings.company || "Your Company"}</span>
-            <span style={{ fontSize: 13, color: P.headerSub, letterSpacing: ".12em", textTransform: "uppercase" }}>{settings.title || "Work Planner"}</span>
-            {!readOnly && <button data-html2canvas-ignore onClick={openSettings} title="Planner settings" style={{ marginLeft: 4, width: 28, height: 28, borderRadius: 7, cursor: "pointer", background: "rgba(255,255,255,.12)", border: "1px solid rgba(255,255,255,.28)", color: P.headerText, display: "grid", placeItems: "center" }}>
+      <div ref={cardRef} className="wp-board" style={{ flex: "1 1 auto", minWidth: 0, width: "100%", background: P.surface, border: "1px solid " + P.line, borderRadius: 16, overflow: "hidden", boxShadow: dark ? "0 1px 2px rgba(0,0,0,.4)" : "0 1px 2px rgba(16,28,40,.04), 0 12px 32px -20px rgba(16,28,40,.22)" }}>
+        <div style={{ background: P.header, color: P.headerText, padding: "16px 22px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontFamily: "var(--font-jetbrains-mono), monospace", fontSize: 11, letterSpacing: ".16em", textTransform: "uppercase", color: P.accent }}>{settings.title || "Work Planner"}</div>
+              <div style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 22, letterSpacing: "-.01em", lineHeight: 1.15, marginTop: 3 }}>{settings.company || "Your Company"}</div>
+            </div>
+            {!readOnly && <button data-html2canvas-ignore onClick={openSettings} title="Planner settings" style={{ marginLeft: 4, width: 32, height: 32, flex: "none", borderRadius: 9, cursor: "pointer", background: "rgba(255,255,255,.08)", border: "1px solid rgba(255,255,255,.18)", color: P.headerText, display: "grid", placeItems: "center" }}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="3" /><path d="M19.4 13a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 0 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9 2 2 0 0 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2 2 2 0 0 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-1.5 1z" /></svg>
             </button>}
           </div>
           {view === "day" ? (
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
               <button data-html2canvas-ignore onClick={() => stepDay(-1)} style={navBtn(week === 0 && cols.indexOf(curDay) === 0)}>{"‹ Prev"}</button>
-              <div className="wp-wt" style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 21, textAlign: "center" }}>{DAY_NAMES[curDay] + " " + days[curDay].date + " " + weekStart.getFullYear()}</div>
+              <div className="wp-wt" style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 19, letterSpacing: "-.01em", textAlign: "center" }}>{DAY_NAMES[curDay] + " " + days[curDay].date + " " + weekStart.getFullYear()}</div>
               <button data-html2canvas-ignore onClick={() => stepDay(1)} style={navBtn(week === 3 && cols.indexOf(curDay) === cols.length - 1)}>{"Next ›"}</button>
             </div>
           ) : (
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
               <button data-html2canvas-ignore onClick={() => setWeek((w) => Math.max(0, w - 1))} style={navBtn(week === 0)}>{"‹ Prev"}</button>
-              <div className="wp-wt" style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 21, textAlign: "center" }}>{weekTitle}</div>
+              <div className="wp-wt" style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 19, letterSpacing: "-.01em", textAlign: "center" }}>{weekTitle}</div>
               <button data-html2canvas-ignore onClick={() => setWeek((w) => Math.min(3, w + 1))} style={navBtn(week === 3)}>{"Next ›"}</button>
             </div>
           )}
@@ -1111,12 +1118,12 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
             const active = w === week;
             const hot = over && over.kind === "tab" && over.w === w;
             return (
-              <button key={w} data-week-tab={w} onClick={() => setWeek(w)} style={{ fontFamily: COND, fontWeight: 600, fontSize: 13, letterSpacing: ".03em", padding: "6px 13px", borderRadius: 6, cursor: "pointer", background: active ? P.activeTabBg : hot ? P.drop : P.surface, color: active ? P.activeTabInk : P.ink2, border: (hot ? "2px dashed " : "1px solid ") + (active || hot ? P.activeTabBg : P.line) }}>
+              <button key={w} data-week-tab={w} onClick={() => setWeek(w)} aria-pressed={active} style={tabStyle(active, hot)}>
                 {"Wk " + (w + 1) + " · " + fmt(s)}
               </button>
             );
           })}
-          <span style={{ fontSize: 12.5, color: P.muted, fontStyle: "italic", marginLeft: 6 }}>{readOnly ? "Rolls automatically · view only" : phase === "offline" ? "Showing last saved · view only until there’s signal" : "Drag a job to move it · right-click (long-press on iPad) for more · double-click a space to add"}</span>
+          <span style={{ fontSize: 12.5, color: P.muted, marginLeft: 6 }}>{readOnly ? "Rolls automatically · view only" : phase === "offline" ? "Showing last saved · view only until there’s signal" : "Drag a job to move it · right-click (long-press on iPad) for more · double-click a space to add"}</span>
           <span className="wp-swipe" style={{ width: "100%", fontSize: 12, color: P.accent2, fontWeight: 600, marginTop: 2 }}>{"↔ Swipe the board sideways to see all days"}</span>
         </div>
 
@@ -1127,7 +1134,7 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
               const on = i === curDay;
               const hot = over && over.kind === "daytab" && over.d === i;
               return (
-                <button key={i} data-day-tab={i} onClick={() => setDay(i)} aria-pressed={on} style={{ flex: "none", fontFamily: COND, fontWeight: 700, fontSize: 13.5, padding: "6px 14px", borderRadius: 8, cursor: "pointer", lineHeight: 1.2, textAlign: "center", background: on ? P.activeTabBg : hot ? P.drop : P.surface, color: on ? P.activeTabInk : P.ink2, border: (hot ? "2px dashed " : "1px solid ") + (on || hot ? P.activeTabBg : P.line) }}>
+                <button key={i} data-day-tab={i} onClick={() => setDay(i)} aria-pressed={on} style={tabStyle(on, hot)}>
                   {d.name.slice(0, 3) + " " + d.date}{d.isToday && <span style={{ marginLeft: 6, fontSize: 10, letterSpacing: ".08em", textTransform: "uppercase", opacity: .9 }}>Today</span>}
                 </button>
               );
@@ -1139,10 +1146,10 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
           <div ref={gridRef} className="wp-grid" style={{ maxHeight: framed ? "max(360px, calc(100vh - 390px))" : "66vh", overflow: "auto", position: "relative" }}>
             <div className="wp-stick" style={{ display: "flex", minWidth: roster.length * 214, position: "sticky", top: 0, zIndex: 3, background: P.colHead }}>
               {roster.map((c) => (
-                <div key={c.id} style={{ flex: "1 1 0", minWidth: 210, padding: "11px 14px", color: P.headerText, borderRight: "1px solid rgba(255,255,255,.18)", display: "flex", alignItems: "center", gap: 9 }}>
-                  <span style={{ width: 11, height: 11, borderRadius: 3, background: c.color, flex: "none" }} />
-                  <span style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 15.5 }}>{c.name}</span>
-                  <span style={{ marginLeft: "auto", fontSize: 12, color: P.headerSub }}>{cellJobs(c.id, week, curDay).length || ""}</span>
+                <div key={c.id} style={{ flex: "1 1 0", minWidth: 210, padding: "12px 14px", color: P.headerText, borderRight: "1px solid rgba(255,255,255,.12)", display: "flex", alignItems: "center", gap: 9 }}>
+                  <span style={{ width: 10, height: 10, borderRadius: "50%", background: c.color, flex: "none", boxShadow: "0 0 0 2px rgba(255,255,255,.18)" }} />
+                  <span style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 15.5 }}>{c.name}</span>
+                  <span style={{ marginLeft: "auto", fontFamily: "var(--font-jetbrains-mono), monospace", fontSize: 11.5, color: P.accent }}>{cellJobs(c.id, week, curDay).length || ""}</span>
                 </div>
               ))}
             </div>
@@ -1153,21 +1160,23 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         ) : (
         <div ref={gridRef} className="wp-grid" style={{ maxHeight: framed ? "max(360px, calc(100vh - 340px))" : "62vh", overflow: "auto", position: "relative" }}>
         <div className="wp-row wp-stick" style={{ display: "flex", alignItems: "stretch", background: P.colHead, position: "sticky", top: 0, zIndex: 3 }}>
-          <div className="wp-cname wp-stick" style={{ padding: "12px 16px", color: P.headerSub, position: "sticky", left: 0, zIndex: 4, backgroundColor: P.colHead, boxShadow: "3px 0 6px -3px rgba(10,25,35,.35)", fontFamily: COND, fontWeight: 600, fontSize: 13, letterSpacing: ".09em", textTransform: "uppercase", borderRight: "2px solid rgba(255,255,255,.22)" }}>Contractor</div>
+          <div className="wp-cname wp-stick" style={{ padding: "12px 16px", color: P.headerSub, position: "sticky", left: 0, zIndex: 4, backgroundColor: P.colHead, boxShadow: "3px 0 6px -3px rgba(10,25,35,.35)", fontFamily: "var(--font-jetbrains-mono), monospace", fontWeight: 500, fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", borderRight: "1px solid rgba(255,255,255,.14)", display: "flex", alignItems: "center" }}>Contractor</div>
           {colDays.map((d) => (
-            <div key={d.i} style={{ ...dayFlex(d.narrow), padding: "9px 13px", color: P.headerText, borderRight: "1px solid rgba(255,255,255,.18)", background: d.isToday ? "rgba(63,183,201,.28)" : d.narrow ? "rgba(255,255,255,.08)" : "transparent" }}>
-              <div style={{ fontFamily: COND, fontWeight: 700, fontSize: 17, letterSpacing: ".03em" }}>{d.name}</div>
-              <div style={{ fontSize: 12, color: P.headerSub }}>{d.date}</div>
-              {d.isToday && <div style={{ fontFamily: FONTS, fontWeight: 700, fontSize: 10, letterSpacing: ".1em", textTransform: "uppercase", background: P.accent, color: P.accentInk, borderRadius: 3, padding: "1px 6px", marginTop: 3, display: "inline-block" }}>Today</div>}
+            <div key={d.i} style={{ ...dayFlex(d.narrow), padding: "10px 14px", color: P.headerText, borderRight: "1px solid rgba(255,255,255,.12)", background: d.isToday ? "rgba(63,183,201,.24)" : d.narrow ? "rgba(255,255,255,.05)" : "transparent", boxShadow: d.isToday ? "inset 0 -3px 0 " + P.accent : "none" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 16, letterSpacing: "-.005em" }}>{d.name}</span>
+                {d.isToday && <span style={{ fontFamily: FONTS, fontWeight: 700, fontSize: 10, letterSpacing: ".08em", textTransform: "uppercase", background: P.accent, color: P.accentInk, borderRadius: 999, padding: "3px 7px", lineHeight: 1 }}>Today</span>}
+              </div>
+              <div style={{ fontFamily: "var(--font-jetbrains-mono), monospace", fontSize: 11.5, color: P.accent, marginTop: 3, letterSpacing: ".02em" }}>{d.date}</div>
             </div>
           ))}
         </div>
 
         {roster.map((c) => (
           <div key={c.id} className="wp-row" style={{ display: "flex", alignItems: "stretch", borderTop: "1px solid " + P.rowSep }}>
-            <div className="wp-cname wp-stick" style={{ padding: "11px 14px", backgroundColor: dark ? P.surfaceAlt : P.surface, backgroundImage: dark ? "none" : "linear-gradient(" + c.color + "14, " + c.color + "14)", borderRight: "2px solid " + P.line, boxShadow: "3px 0 6px -3px rgba(10,25,35,.25)", display: "flex", alignItems: "center", gap: 9, position: "sticky", left: 0, zIndex: 2 }}>
-              <span style={{ width: 11, height: 11, borderRadius: 3, background: c.color, flex: "none" }} />
-              <span style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 15, lineHeight: 1.1, color: P.ink }}>{c.name}</span>
+            <div className="wp-cname wp-stick" style={{ padding: "12px 16px", backgroundColor: dark ? P.surfaceAlt : P.surface, backgroundImage: dark ? "none" : "linear-gradient(" + c.color + "10, " + c.color + "10)", borderRight: "1px solid " + P.line, boxShadow: "3px 0 6px -3px rgba(10,25,35,.18)", display: "flex", alignItems: "center", gap: 10, position: "sticky", left: 0, zIndex: 2 }}>
+              <span style={{ width: 10, height: 10, borderRadius: "50%", background: c.color, flex: "none" }} />
+              <span style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 15, lineHeight: 1.2, color: P.ink }}>{c.name}</span>
             </div>
             {colDays.map((d) => renderCell(c, d, week, d.i))}
           </div>
@@ -1177,16 +1186,16 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
         )}
 
         <div style={{ display: "flex", flexWrap: "wrap", gap: "16px 26px", padding: "15px 24px", background: P.surfaceAlt, borderTop: "1px solid " + P.line2, alignItems: "center" }}>
-          <span style={{ fontFamily: COND, fontWeight: 600, fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: P.muted }}>Key</span>
+          <span style={{ fontFamily: "var(--font-jetbrains-mono), monospace", fontWeight: 500, fontSize: 11, letterSpacing: ".14em", textTransform: "uppercase", color: P.muted }}>Key</span>
           {roster.slice(0, 8).map((c) => (
             <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, fontWeight: 500, color: P.ink }}>
-              <span style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, background: c.color }} />{c.name}
+              <span style={{ display: "inline-block", width: 10, height: 10, borderRadius: "50%", background: c.color }} />{c.name}
             </span>
           ))}
           <span style={{ width: 1, height: 16, background: P.line }} />
-          {["booked", "done", "cancelled"].map((k) => <Pill key={k} k={k} dark={dark} />)}
-          <span style={{ font: "700 9px/1 " + FONTS, letterSpacing: ".08em", textTransform: "uppercase", padding: "3px 5px", borderRadius: 3, background: dark ? "#e05563" : "#c0392b", color: "#fff" }}>{"Important"}</span>
-          <span style={{ font: "700 9px/1 " + FONTS, letterSpacing: ".06em", textTransform: "uppercase", padding: "3px 6px", borderRadius: 999, background: P.amber, color: "#1A2530" }}>{"⚠ Double-booked"}</span>
+          {["booked", "done", "cancelled"].map((k) => <Pill key={k} k={k} />)}
+          <span className="pw-tag is-red">{"Important"}</span>
+          <span className="pw-tag is-amber">{"⚠ Double-booked"}</span>
         </div>
       </div>
       {showTray && trayOpen && renderTray()}
@@ -1200,14 +1209,12 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
 
       {/* Mobile view — phones get a readable, tappable list instead of the grid */}
       <div className="wp-mobile">
-        <div style={{ background: P.header, color: P.headerText, borderRadius: "14px 14px 0 0", padding: "14px 16px" }}>
-          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-            <span style={{ fontFamily: COND, fontWeight: 700, fontSize: 20, letterSpacing: ".02em", textTransform: "uppercase" }}>{settings.company || "Your Company"}</span>
-            <span style={{ fontSize: 11.5, color: P.headerSub, letterSpacing: ".12em", textTransform: "uppercase" }}>{settings.title || "Work Planner"}</span>
-          </div>
+        <div style={{ background: P.header, color: P.headerText, borderRadius: "16px 16px 0 0", padding: "14px 16px" }}>
+          <div style={{ fontFamily: "var(--font-jetbrains-mono), monospace", fontSize: 10.5, letterSpacing: ".16em", textTransform: "uppercase", color: P.accent }}>{settings.title || "Work Planner"}</div>
+          <div style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 19, lineHeight: 1.2, marginTop: 2 }}>{settings.company || "Your Company"}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginTop: 10 }}>
             <button onClick={() => setWeek((w) => Math.max(0, w - 1))} style={navBtn(week === 0)}>{"‹"}</button>
-            <div style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 16 }}>{weekTitle}</div>
+            <div style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 16 }}>{weekTitle}</div>
             <button onClick={() => setWeek((w) => Math.min(3, w + 1))} style={navBtn(week === 3)}>{"›"}</button>
           </div>
         </div>
@@ -1217,7 +1224,7 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
             const i = d.i;
             const on = i === mCur;
             return (
-              <button key={i} onClick={() => setMDay(i)} style={{ flex: "none", fontFamily: COND, fontWeight: 700, fontSize: 13, padding: "7px 12px", borderRadius: 8, cursor: "pointer", lineHeight: 1.25, textAlign: "center", background: on ? P.activeTabBg : P.surface, color: on ? P.activeTabInk : P.ink2, border: "1px solid " + (on ? P.activeTabBg : P.line) }}>
+              <button key={i} onClick={() => setMDay(i)} aria-pressed={on} style={{ ...tabStyle(on, false), height: "auto", padding: "7px 12px", lineHeight: 1.25, textAlign: "center" }}>
                 <div>{d.name.slice(0, 3)}</div>
                 <div style={{ fontSize: 10.5, opacity: .85 }}>{d.date}</div>
                 {d.isToday && <div style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", marginTop: 1 }}>Today</div>}
@@ -1226,7 +1233,7 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
           })}
         </div>
 
-        <div style={{ background: P.surface, borderLeft: "1px solid " + P.line, borderRight: "1px solid " + P.line, borderBottom: "1px solid " + P.line, borderRadius: "0 0 14px 14px", padding: "12px" }}>
+        <div style={{ background: P.surface, borderLeft: "1px solid " + P.line, borderRight: "1px solid " + P.line, borderBottom: "1px solid " + P.line, borderRadius: "0 0 16px 16px", padding: "12px" }}>
           <select value={mWho} onChange={(e) => setMWho(e.target.value)} className="wp-field" style={{ ...fieldStyle, marginBottom: 12 }}>
             <option value="all">All operatives</option>
             {roster.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -1238,9 +1245,9 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
             return (
               <div key={c.id} style={{ marginBottom: 14 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <span style={{ width: 10, height: 10, borderRadius: 3, background: c.color, flex: "none" }} />
-                  <span style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 15, color: P.ink }}>{c.name}</span>
-                  {!readOnly && !paused && <button onClick={() => openNew(c.id, cellDate(week, mCur))} style={{ marginLeft: "auto", fontFamily: COND, fontWeight: 600, fontSize: 12, padding: "4px 9px", borderRadius: 6, cursor: "pointer", background: P.surfaceAlt, color: P.accent2, border: "1px solid " + P.line }}>+ add</button>}
+                  <span style={{ width: 10, height: 10, borderRadius: "50%", background: c.color, flex: "none" }} />
+                  <span style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 15, color: P.ink }}>{c.name}</span>
+                  {!readOnly && !paused && <button onClick={() => openNew(c.id, cellDate(week, mCur))} style={{ marginLeft: "auto", fontFamily: FONTS, fontWeight: 600, fontSize: 12.5, padding: "5px 10px", borderRadius: 8, cursor: "pointer", background: "var(--action)", color: "var(--action-ink)", border: 0 }}>+ add</button>}
                 </div>
                 {list.length ? list.map((j) => {
                   const seg = segAt(j, week, mCur, shown);

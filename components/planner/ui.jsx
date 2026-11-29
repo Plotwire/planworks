@@ -18,19 +18,22 @@ export function palette(dark) {
 }
 
 export const STATUS_TEXT = { booked: "Booked", done: "Done", cancelled: "Cancelled" };
-export function statusStyle(k, dark) {
-  const L = { booked: { bg: "#eef1f3", fg: "#4a5560" }, done: { bg: "#e4f3ea", fg: "#1f7a44" }, cancelled: { bg: "#fbe6e6", fg: "#c0392b" } };
-  const D = { booked: { bg: "#243341", fg: "#aab6c0" }, done: { bg: "#123726", fg: "#4ecb86" }, cancelled: { bg: "#3a1e22", fg: "#e79aa0" } };
-  return (dark ? D : L)[k] || (dark ? D.booked : L.booked);
-}
 
-export function Pill({ k, dark }) {
-  const s = statusStyle(k, dark);
-  return <span style={{ display: "inline-block", font: "600 10px/1 " + FONTS, letterSpacing: ".04em", textTransform: "uppercase", padding: "3px 6px", borderRadius: 4, background: s.bg, color: s.fg }}>{STATUS_TEXT[k] || k}</span>;
+// Status as the app's tags (app/globals.css pw-tag): Booked grey, Done
+// green, Cancelled red. The same in the key under the board. They follow
+// dark mode by themselves.
+const STATUS_TONE = { booked: "", done: " is-green", cancelled: " is-red" };
+export function Pill({ k }) {
+  return <span className={"pw-tag" + (STATUS_TONE[k] || "")}>{STATUS_TEXT[k] || k}</span>;
 }
 
 export const lbl = (P) => ({ fontFamily: COND, fontWeight: 600, fontSize: 12, letterSpacing: ".05em", textTransform: "uppercase", color: P.muted });
 
+// One job, styled like a timesheet entry (app consistency, round 2): a white
+// card with a teal bar down the left (red when it's Important), the person's
+// colour as a small dot by the time, the site in a bigger heading, and the
+// app's tags for its status, Important, Double-booked and "Day 2 of 3".
+//
 // state: "lifted" (held on iPad), "source" (being dragged: a faded outline is
 // left behind), "ghost" (the copy that follows the pointer). clash: the person
 // is double-booked that day. seg: { i, n } for one day of a multi-day job.
@@ -46,6 +49,7 @@ export function JobCard({ j, cdef, P, dark, state = null, clash = false, seg = n
   const warn = clash && !cancelled;
   const border = imp ? RED : warn ? P.amberLine : P.line;
   const bg = imp ? RED_BG : warn ? P.amberBg : P.surface;
+  const bar = imp ? RED : P.accent2;
   const ghost = state === "ghost";
   const source = state === "source";
   const liftedState = state === "lifted";
@@ -62,38 +66,44 @@ export function JobCard({ j, cdef, P, dark, state = null, clash = false, seg = n
         // Longhands only: React warns when a shorthand and a side change together.
         borderStyle: source ? "dashed dashed dashed solid" : "solid",
         borderWidth: source ? "1.5px 1.5px 1.5px 4px" : "1px 1px 1px 4px",
-        borderColor: [source ? P.accent2 : border, source ? P.accent2 : border, source ? P.accent2 : border, imp ? RED : c.color].join(" "),
-        borderRadius: 6, padding: "7px 8px 8px", marginBottom: ghost ? 0 : 6,
+        borderColor: [source ? P.accent2 : border, source ? P.accent2 : border, source ? P.accent2 : border, bar].join(" "),
+        borderRadius: 10, padding: "9px 10px 10px 11px", marginBottom: ghost ? 0 : 8,
         opacity: source ? 0.35 : cancelled ? 0.6 : 1,
         transform: ghost ? "rotate(-2deg)" : liftedState ? "scale(1.04)" : "none",
-        boxShadow: ghost ? "0 18px 34px -12px rgba(10,30,40,.5)" : liftedState ? "0 10px 24px -8px rgba(10,30,40,.4), 0 0 0 2px " + P.accent : "none",
+        boxShadow: ghost ? "0 18px 34px -12px rgba(10,30,40,.5)" : liftedState ? "0 10px 24px -8px rgba(10,30,40,.4), 0 0 0 2px " + P.accent : dark ? "none" : "0 1px 2px rgba(16,28,40,.06)",
         transition: "transform .12s ease, box-shadow .12s ease",
         userSelect: "none", WebkitUserSelect: "none", WebkitTouchCallout: "none",
         position: "relative",
-        paddingRight: stretch ? 16 : 8,
+        paddingRight: stretch ? 18 : 10,
       }}>
       {seg && seg.i > 1 && <span aria-hidden="true" title="Continues from the day before" style={{ position: "absolute", left: -2, top: "50%", transform: "translate(-50%,-50%)", width: 14, height: 14, borderRadius: 999, background: P.accent2, color: "#fff", font: "700 11px/13px " + FONTS, textAlign: "center", zIndex: 1 }}>{"‹"}</span>}
       {seg && seg.i < seg.n && <span aria-hidden="true" title="Continues the next day" style={{ position: "absolute", right: -8, top: "50%", transform: "translateY(-50%)", width: 14, height: 14, borderRadius: 999, background: P.accent2, color: "#fff", font: "700 11px/13px " + FONTS, textAlign: "center", zIndex: 1 }}>{"›"}</span>}
       {stretch && (
         <span className="wp-grip" data-html2canvas-ignore data-multi={seg && seg.n > 1 ? "" : undefined} title="Drag to stretch across days" aria-label="Stretch across days" onPointerDown={stretch}
-          style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 12, borderRadius: "0 5px 5px 0", cursor: "ew-resize", touchAction: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 12, borderRadius: "0 9px 9px 0", cursor: "ew-resize", touchAction: "none", display: "flex", alignItems: "center", justifyContent: "center" }}>
           <span style={{ width: 4, height: 16, borderLeft: "1.5px solid currentColor", borderRight: "1.5px solid currentColor" }} />
         </span>
       )}
-      {/* Wraps in a narrow column (the weekend): the flags drop below the time. */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", flexWrap: "wrap", gap: "3px 6px" }}>
-        <span style={{ fontFamily: COND, fontWeight: 700, fontSize: 14, color: imp ? RED : P.accent2 }}>{j.t || "—"}</span>
-        <div style={{ display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap", justifyContent: "flex-end" }}>
-          {warn && <span title="This person has another job at the same time that day" style={{ font: "700 9px/1.15 " + FONTS, letterSpacing: ".06em", textTransform: "uppercase", padding: "3px 5px", borderRadius: 999, background: P.amber, color: "#1A2530" }}>{"⚠ Double-booked"}</span>}
-          {imp && <span style={{ font: "700 9px/1 " + FONTS, letterSpacing: ".08em", textTransform: "uppercase", padding: "3px 5px", borderRadius: 3, background: RED, color: "#fff" }}>{"Important"}</span>}
-          <Pill k={j.st} dark={dark} />
+      {/* Wraps in a narrow column (the weekend): the tags drop below the time. */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "4px 6px" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <span aria-hidden="true" title={c.name || undefined} style={{ width: 9, height: 9, borderRadius: "50%", background: c.color, flex: "none", boxShadow: "0 0 0 1.5px " + (dark ? "rgba(255,255,255,.18)" : "rgba(14,20,27,.08)") }} />
+          <span style={{ font: "700 13px/1.2 " + FONTS, color: imp ? RED : dark ? P.accent : "#22808F", fontVariantNumeric: "tabular-nums" }}>{j.t || "—"}</span>
+        </span>
+        <span style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {warn && <span className="pw-tag is-amber" title="This person has another job at the same time that day">{"⚠ Double-booked"}</span>}
+          {imp && <span className="pw-tag is-red">{"Important"}</span>}
+          <Pill k={j.st} />
+        </span>
+      </div>
+      <div style={{ fontFamily: SEMI, fontWeight: 600, fontSize: 15, letterSpacing: "-.005em", color: cancelled ? P.muted : (imp ? RED : P.ink), lineHeight: 1.25, marginTop: 5, textDecoration: cancelled ? "line-through" : "none", overflowWrap: "anywhere" }}>{j.site || "Untitled job"}</div>
+      {(j.type || (seg && seg.n > 1)) && (
+        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", marginTop: 3 }}>
+          {j.type && <span style={{ fontSize: 12, fontWeight: 500, color: P.muted }}>{j.type}</span>}
+          {seg && seg.n > 1 && <span className="pw-tag">{"Day " + seg.i + " of " + seg.n}</span>}
         </div>
-      </div>
-      <div style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 13.5, color: cancelled ? P.muted : (imp ? RED : P.ink), lineHeight: 1.15, textDecoration: cancelled ? "line-through" : "none" }}>{j.site || "Untitled job"}</div>
-      <div style={{ fontFamily: COND, fontWeight: 600, fontSize: 11, letterSpacing: ".06em", textTransform: "uppercase", color: P.muted, marginTop: 1 }}>
-        {j.type}{seg && seg.n > 1 ? <span style={{ marginLeft: 6, color: P.accent2 }}>{"Day " + seg.i + " of " + seg.n}</span> : null}
-      </div>
-      {sub && <div style={{ fontSize: 11.5, color: P.ink2, marginTop: 3, lineHeight: 1.3 }}>{sub}</div>}
+      )}
+      {sub && <div style={{ fontSize: 12.5, color: P.ink2, marginTop: 4, lineHeight: 1.35, overflowWrap: "anywhere" }}>{sub}</div>}
     </div>
   );
 }
