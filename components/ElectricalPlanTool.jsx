@@ -5,8 +5,9 @@ import {
   Upload, Trash2, Save, FolderOpen, Download, Undo2, Redo2,
   MousePointer2, Cable, RotateCw, ZoomIn, ZoomOut, Maximize2,
   Palette, Ruler, Hand, Sparkles, Type, Printer, Settings,
-  ChevronRight, X, FileText, Eye, EyeOff, Layers, FlipHorizontal2, Check, AirVent,
+  ChevronRight, X, FileText, Eye, EyeOff, Layers, FlipHorizontal2, Check, AirVent, MessageSquareDashed,
 } from "lucide-react";
+import { isCallout, newCallout, moveCalloutBox, moveCalloutTip, resizeCallout, setCalloutText, setCalloutColour, CALLOUT_COLOURS, DEFAULT_CALLOUT_COLOUR, CALLOUT } from "@/lib/callouts";
 import { snapLine, lineOk, mirrorCopies, inBox } from "@/lib/planMirror";
 import { listProjects, getProjectData, getProjectRecord, deleteProjectRow, unreferencedPlanPaths } from "@/lib/db";
 import { defaultDrawingName } from "@/lib/drawingName";
@@ -410,6 +411,24 @@ const TOOLS = {
   note:   { icon: Type,          label: "Note",   hint: "N" },
 };
 
+// A callout's colour (lib/callouts.js): Black, Teal or Red, each with its
+// swatch. plain / chosen: the bar's button looks. compact: swatches only (the
+// bar over the drawing, kept short), the name still read out and shown on hover.
+function CalloutColours({ value, onChange, plain, chosen, compact = false }) {
+  return (
+    <div role="radiogroup" aria-label="Callout colour" className="flex gap-1.5">
+      {CALLOUT_COLOURS.map((c) => (
+        <button key={c.key} type="button" role="radio" aria-checked={value === c.key} data-callout-colour={c.key}
+                aria-label={c.label} title={c.label}
+                onClick={() => onChange(c.key)} className={`${value === c.key ? chosen : plain}${compact ? " w-11 justify-center !px-0" : ""}`}>
+          <span aria-hidden="true" className={`${compact ? "w-5 h-5" : "w-3.5 h-3.5"} rounded-full ring-1 ring-black/25`} style={{ background: c.hex }}/>
+          {!compact && c.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // The shortcuts card (components/Shortcuts.jsx, "?" or the Shortcuts button):
 // every key the keyboard handler in ElectricalPlanTool takes, and the touch
 // gestures the drawing handles. Keep them in step with the handlers.
@@ -426,6 +445,7 @@ const SHORTCUTS = [
     ["Finish the wire or duct being drawn", ["enter"]],
     ["Take the last point off it", ["backspace"]],
     ["Note tool", ["n"]],
+    ["Callout tool: click the spot, then where the box goes, and type", ["c"]],
     ["Stop: back to Select, clear the selection", ["esc"]],
   ] },
   { title: "Edit", items: [
@@ -636,6 +656,19 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // double-click), Enter or Done finishes it; Esc throws it away. lineEnds:
   // the arrowheads for the next runs, chosen in the bar above the drawing.
   const [lineEnds, setLineEnds] = useState("none");
+  // Callouts (lib/callouts.js). The Callout tool takes two taps: the spot to
+  // point at (calloutTip), then where the box goes. The new box is selected
+  // with the callout bar's text box ready to type in, and the tool goes back
+  // to Select. calloutColourChoice: the colour for the next ones.
+  const [calloutTip, setCalloutTip] = useState(null);
+  const [calloutCursor, setCalloutCursor] = useState(null); // where the box would go (a mouse, before the second click)
+  const [calloutColourChoice, setCalloutColourChoice] = useState(DEFAULT_CALLOUT_COLOUR);
+  const calloutDragRef = useRef(null);     // { id, mode: "box" | "tip" | "size", off, pointerId, moved }
+  const freshCalloutRef = useRef(null);    // the one just placed: its first text needs no undo step of its own
+  const calloutTextSnapRef = useRef(null); // the callout whose text edit already has its undo step
+  const calloutInputRef = useRef(null);
+  useEffect(() => { if (tool !== "callout") { setCalloutTip(null); setCalloutCursor(null); } }, [tool]);
+  useEffect(() => { setCalloutTip(null); setCalloutCursor(null); }, [project.activeSheetId]);
   const lineDraftRef = useRef(null);                 // { nodes: [{ id } | { x, y }], type }
   const [lineDraft, setLineDraft] = useState(null);  // the same, plus cursor, to draw it
   const drawingLine = tool === "wire" || tool === "duct";
@@ -1650,6 +1683,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // ---------- Symbol interactions ----------
   const onItemMouseDown = (e, item) => {
     if (tool === "pan" || spacePressed) return;
+    if (tool === "callout") return; // a tap for the callout, on this symbol (onViewportMouseUp)
     e.stopPropagation();
     if (drawingLine) { // a point on this symbol (a duct's end with Shift: kept square instead)
       addLinePoint(e.shiftKey && lineDraftRef.current?.type === "duct" ? lineTapNode(clientToDrawing(e.clientX, e.clientY), true) : { id: item.id });
@@ -1675,7 +1709,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // Kept deliberately separate from the electrical handlers above. Furniture
   // is never wireable and never touches the placed/wires/annotation arrays.
   const onFurnitureMouseDown = (e, item) => {
-    if (tool === "pan" || spacePressed || tool === "wire") return;
+    if (tool === "pan" || spacePressed || tool === "wire" || tool === "callout") return;
     e.stopPropagation();
     setSelectedFurnId(item.id);
     setSelectedId(null);
@@ -1800,7 +1834,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
   // ---------- Annotation interactions ----------
   const onAnnotationBodyMouseDown = (e, anno) => {
-    if (tool === "pan" || spacePressed) return;
+    if (tool === "pan" || spacePressed || tool === "callout") return;
     e.stopPropagation();
     setSelectedAnnoId(anno.id);
     setSelectedId(null);
@@ -1811,7 +1845,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     try { viewportRef.current?.setPointerCapture?.(e.pointerId); } catch {}
   };
   const onAnnotationAnchorMouseDown = (e, anno) => {
-    if (tool === "pan" || spacePressed) return;
+    if (tool === "pan" || spacePressed || tool === "callout") return;
     e.stopPropagation();
     setSelectedAnnoId(anno.id);
     setSelectedId(null);
@@ -1819,6 +1853,98 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     setDraggingAnno({ id: anno.id, mode: "anchor" });
     try { viewportRef.current?.setPointerCapture?.(e.pointerId); } catch {}
   };
+
+  // ---------- Callouts (lib/callouts.js) ----------
+  // A press, with the Select tool, on a callout's box (mode "box": the box
+  // moves, its arrow tip stays on its spot), its tip handle ("tip") or its
+  // corner handle ("size"). The drag is onViewportMouseMove's.
+  const onCalloutDown = (e, c, mode) => {
+    if (tool !== "select" || spacePressed || pinchActiveRef.current || readOnly) return;
+    if (e.button != null && e.button !== 0) return;
+    e.stopPropagation();
+    setSelectedId(null); setSelectedFurnId(null); setSelectedWallId(null); setSelectedWireId(null); setWireStart(null);
+    setSelectedAnnoId(c.id);
+    const p = clientToDrawing(e.clientX, e.clientY);
+    calloutDragRef.current = { id: c.id, mode, off: { x: p.x - c.x, y: p.y - c.y }, pointerId: e.pointerId, moved: false };
+    try { viewportRef.current?.setPointerCapture?.(e.pointerId); } catch {}
+  };
+  // One callout on this floor changed by fn (as it is now, so quick typing
+  // never loses a letter).
+  const changeCallout = (id, fn) => {
+    setProject(p => ({ ...p, sheets: p.sheets.map(s => (s.id === p.activeSheetId
+      ? { ...s, annotations: (s.annotations || []).map(a => (a.id === id && isCallout(a) ? fn(a) : a)) }
+      : s)) }));
+  };
+  // A tap with the Callout tool: the first is the spot the arrow points at,
+  // the second places the box there, ready for its text, and the tool goes
+  // back to Select.
+  const calloutTap = (at) => {
+    if (readOnly || openStateRef.current !== "ready") return;
+    if (at.x < 0 || at.y < 0 || at.x > DRAW.w || at.y > DRAW.h) return; // off the drawing area
+    if (!calloutTip) { setCalloutTip(at); setCalloutCursor(null); return; }
+    const c = newCallout({
+      id: "c_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      tip: calloutTip, at, colour: calloutColourChoice, bounds: DRAW,
+    });
+    snapshot();
+    setProject(p => ({ ...p, sheets: p.sheets.map(s => (s.id === p.activeSheetId ? { ...s, annotations: [...(s.annotations || []), c] } : s)) }));
+    // Placing it and typing its first text are one undo step.
+    freshCalloutRef.current = { id: c.id, clean: true };
+    calloutTextSnapRef.current = c.id;
+    setCalloutTip(null); setCalloutCursor(null);
+    setSelectedId(null); setSelectedFurnId(null); setSelectedWallId(null); setSelectedWireId(null);
+    setSelectedAnnoId(c.id);
+    setTool("select");
+  };
+  // The selected callout's text and colour (the callout bar, the inspector).
+  // A text edit is one undo step for each time the callout is picked.
+  const onCalloutText = (text) => {
+    const id = selectedAnnoId;
+    if (!id || readOnly) return;
+    if (calloutTextSnapRef.current !== id) { snapshot(); calloutTextSnapRef.current = id; }
+    changeCallout(id, c => setCalloutText(c, text));
+  };
+  const onCalloutColour = (key) => {
+    setCalloutColourChoice(key); // the next callouts in this colour too
+    const id = selectedAnnoId;
+    const c = id && annotations.find(a => a.id === id);
+    if (!c || !isCallout(c) || readOnly || c.colour === key) return;
+    snapshot();
+    if (freshCalloutRef.current && freshCalloutRef.current.id === id) freshCalloutRef.current.clean = false;
+    changeCallout(id, x => setCalloutColour(x, key));
+  };
+  // A callout left with no text goes when it's no longer selected. One just
+  // placed takes its undo step with it, unless it's been changed since.
+  const lastCalloutSelRef = useRef(null);
+  useEffect(() => {
+    const prev = lastCalloutSelRef.current;
+    lastCalloutSelRef.current = selectedAnnoId;
+    const fresh = freshCalloutRef.current;
+    if (selectedAnnoId !== (fresh && fresh.id)) calloutTextSnapRef.current = null;
+    if (!prev || prev === selectedAnnoId) return;
+    if (fresh && fresh.id === prev) freshCalloutRef.current = null;
+    const p = useEditor.getState().project;
+    const holder = (p.sheets || []).find(s => (s.annotations || []).some(a => a.id === prev));
+    const c = holder && holder.annotations.find(a => a.id === prev);
+    if (!c || !isCallout(c) || String(c.text || "").trim()) return;
+    if (holder.id === p.activeSheetId) {
+      if (fresh && fresh.id === prev && fresh.clean) setHistory(h => h.slice(0, -1));
+      else snapshot();
+    }
+    setProject(q => ({ ...q, sheets: q.sheets.map(s => (s.id === holder.id ? { ...s, annotations: (s.annotations || []).filter(a => a.id !== prev) } : s)) }));
+  }, [selectedAnnoId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Picking the Callout tool drops the selection, so a tap on a selected
+  // symbol's handle can't turn it instead of pointing at it.
+  useEffect(() => {
+    if (tool === "callout") { setSelectedId(null); setSelectedFurnId(null); setSelectedWallId(null); setSelectedAnnoId(null); setSelectedWireId(null); }
+  }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The callout bar's text box takes the typing as soon as a callout is placed.
+  useLayoutEffect(() => {
+    const fresh = freshCalloutRef.current;
+    if (fresh && fresh.id === selectedAnnoId && calloutInputRef.current) {
+      try { calloutInputRef.current.focus({ preventScroll: true }); } catch {}
+    }
+  }, [selectedAnnoId]);
 
   // ---------- Viewport mouse handling ----------
   const onViewportMouseDown = (e) => {
@@ -1860,7 +1986,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       // (onViewportMouseUp places a symbol, or a point of the run) unless it
       // clearly moves (onViewportMouseMove), and only then does it pan. The
       // drawing doesn't move under a quick or wobbly click.
-      const tapping = (tool === "stamp" || drawingLine) && !explicitPan && e.button === 0 && !!e.target.closest?.("[data-drawing-bg]");
+      const tapping = (tool === "stamp" || tool === "callout" || drawingLine) && !explicitPan && e.button === 0 && !!e.target.closest?.("[data-drawing-bg]");
       tapRef.current = tapping ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: clientToDrawing(e.clientX, e.clientY), touch: e.pointerType !== "mouse" } : null;
       if (!tapping) setIsPanning(true);
       if (e.button === 0 && onPannableBg) {
@@ -1908,6 +2034,26 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       const p = clientToDrawing(e.clientX, e.clientY);
       setLineDraft(d => (d ? { ...d, cursor: p } : d));
       if (e.shiftKey !== shiftDown) setShiftDown(e.shiftKey);
+    }
+    // The second tap of the Callout tool, with a mouse: the box follows the
+    // pointer until it's clicked into place.
+    if (tool === "callout" && calloutTip && e.pointerType === "mouse") setCalloutCursor(clientToDrawing(e.clientX, e.clientY));
+    // A callout's box, arrow tip or corner being dragged (onCalloutDown).
+    const cDrag = calloutDragRef.current;
+    if (cDrag && e.pointerId === cDrag.pointerId) {
+      const c = annotations.find(a => a.id === cDrag.id);
+      if (!c) return;
+      const p = clientToDrawing(e.clientX, e.clientY);
+      const next = cDrag.mode === "tip" ? moveCalloutTip(c, p, DRAW)
+        : cDrag.mode === "size" ? resizeCallout(c, p, DRAW)
+        : moveCalloutBox(c, p.x - cDrag.off.x, p.y - cDrag.off.y, DRAW);
+      if (next.x === c.x && next.y === c.y && next.w === c.w && next.h === c.h && next.anchorX === c.anchorX && next.anchorY === c.anchorY) return;
+      if (!cDrag.moved) { // one undo step for the whole drag
+        snapshot(); cDrag.moved = true;
+        if (freshCalloutRef.current && freshCalloutRef.current.id === c.id) freshCalloutRef.current.clean = false;
+      }
+      updateProject({ annotations: annotations.map(a => (a.id === c.id ? next : a)) });
+      return;
     }
     // A selected duct's end being dragged (onLineEndDown): it goes where a
     // click would put a duct's end, measured from its neighbour (the other
@@ -2051,9 +2197,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (tap && e && e.type !== "pointercancel" && e.pointerId === tap.id && !pinchActiveRef.current
         && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= (tap.touch ? TAP_SLOP_TOUCH : TAP_SLOP)) {
       if (tool === "stamp") stampAt(tap.at);
+      else if (tool === "callout") calloutTap(tap.at);
       else if (drawingLine) addLinePoint(lineTapNode(tap.at, e.shiftKey));
     }
     if (endDragRef.current) { endDragRef.current = null; setEndGuide(null); }
+    if (calloutDragRef.current && (!e || e.pointerId == null || e.pointerId === calloutDragRef.current.pointerId)) calloutDragRef.current = null;
     if (pickBox) {
       const hits = inBox(placed, pickBox).map(p => p.id);
       setPicked(ids => [...new Set([...ids, ...hits])]);
@@ -2221,7 +2369,10 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       updateProject({ walls: walls.filter(w => w.id !== selectedWallId) });
       setSelectedWallId(null);
     } else if (selectedAnnoId) {
-      snapshot();
+      // A callout just placed and not changed since: it goes with its undo step.
+      const fresh = freshCalloutRef.current;
+      if (fresh && fresh.id === selectedAnnoId && fresh.clean) { setHistory(h => h.slice(0, -1)); freshCalloutRef.current = null; }
+      else snapshot();
       updateProject({ annotations: annotations.filter(a => a.id !== selectedAnnoId) });
       setSelectedAnnoId(null);
     } else if (selectedWireId) {
@@ -2307,6 +2458,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       else if (e.key === "d" || e.key === "D") { stopPicking(); setTool("duct"); }
       else if (e.key === "h" || e.key === "H") { stopPicking(); setTool("pan"); }
       else if (e.key === "n" || e.key === "N") { stopPicking(); setTool("note"); }
+      else if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && !readOnly) { stopPicking(); setTool("callout"); }
       else if (e.key === "+" || e.key === "=") {
         const r = viewportRef.current?.getBoundingClientRect();
         if (r) zoomAt(r.left + r.width/2, r.top + r.height/2, 1.2);
@@ -3238,6 +3390,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
   const selectedItem = placed.find(p => p.id === selectedId);
   const selectedAnno = annotations.find(a => a.id === selectedAnnoId);
+  const selectedCallout = selectedAnno && isCallout(selectedAnno) ? selectedAnno : null;
 
   // Cursor over viewport
   const viewportCursor =
@@ -3246,6 +3399,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     tool === "wire" || tool === "duct" ? "crosshair" :
     tool === "wall" ? "crosshair" :
     tool === "note" ? "text" :
+    tool === "callout" ? "crosshair" :
     tool === "stamp" ? "copy" :
     "default";
 
@@ -3332,10 +3486,12 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     : tool === "duct" ? [lineDraft ? `${act} the end of the duct` : `${act} a symbol or the plan to start the duct`, !TOUCH && lineDraft && ["shift", "keep it straight"], !TOUCH && ["esc", lineDraft ? "cancel" : "stop"]]
     : drawingLine ? [lineDraft ? `${act} the next point, double-${act.toLowerCase()} to finish` : `${act} a symbol or the plan to start the ${tool}`, !TOUCH && lineDraft && ["enter", "finish"], !TOUCH && ["esc", lineDraft ? "cancel" : "stop"]]
     : tool === "note" ? [`${act} the drawing to add a note`, !TOUCH && ["esc", "cancel"]]
+    : tool === "callout" ? [calloutTip ? `${act} where the box goes` : `${act} the spot to point at`, !TOUCH && ["esc", "cancel"]]
     : tool === "stamp" ? [`${act} the drawing to place another`, `${act.toLowerCase()} the tile again to stop`, !TOUCH && ["esc", "stop"]]
     : tool === "pan" ? (TOUCH ? ["Drag to pan", "pinch to zoom"] : ["Drag to pan", ["wheel", "to zoom"], ["v", "select"]])
     : selectedId ? (TOUCH ? ["Drag to move it", "drag the round handle to rotate"] : ["Drag to move it", ["r", "rotate 15°"], ...deselect])
     : selectedFurnId ? ["Drag to move it", TOUCH ? "drag its handles to rotate or resize" : null, ...deselect]
+    : selectedAnnoId && isCallout(annotations.find(a => a.id === selectedAnnoId)) ? ["Drag the box to move it, the dot to move the arrow, the corner to resize", ...deselect]
     : selectedAnnoId ? ["Drag the note or its arrow to move it", ...deselect]
     : selectedWireId && lineType(wires.find(w => w.id === selectedWireId)) === "duct" && !readOnly
       ? (TOUCH ? ["Drag the dot at either end to move it", "Delete is in the inspector"] : ["Drag the dot at either end to move it", ["shift", "keep it straight"], ...deselect])
@@ -3539,6 +3695,35 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               </div>
             );
           })()}
+          {/* Callout on: the same bar as Wire and Duct, saying which tap is
+              next, the colour for the callout, and Cancel. */}
+          {tool === "callout" && !readOnly && (() => {
+            const big = "min-h-[44px] px-3 lg:px-4 rounded-xl text-[14px] font-semibold flex items-center gap-2 whitespace-nowrap";
+            const plain = `${big} bg-white text-[#1A2530] ring-1 ring-[#1A2530]/25 hover:bg-amber-50`;
+            const chosen = `${big} bg-[#E6F6F8] text-[#1A2530] ring-2 ring-[#1A2530]`;
+            const tapOr = TOUCH ? "tap" : "click";
+            return (
+              <div role="region" aria-label="Adding a callout" data-callout-bar="place"
+                   className="shrink-0 relative z-20 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 bg-amber-300 text-[#1A2530] border-b-2 border-amber-500 shadow-[0_8px_18px_-10px_rgba(16,28,40,0.45)]">
+                <div className="flex items-center gap-3 min-w-0 flex-1 basis-[280px] min-h-[44px]">
+                  <span className="shrink-0 w-10 h-10 rounded-xl bg-[#1A2530] text-amber-300 flex items-center justify-center" aria-hidden="true">
+                    <MessageSquareDashed size={22}/>
+                  </span>
+                  <div className="min-w-0 text-[15px] font-bold leading-snug" role="status">
+                    {calloutTip
+                      ? <>Callout: now {tapOr} where the box goes.</>
+                      : <>Callout: {tapOr} the spot to point at, then where the box goes.</>}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[12px] font-bold uppercase tracking-wide">Colour</span>
+                  <CalloutColours value={calloutColourChoice} onChange={setCalloutColourChoice} plain={plain} chosen={chosen}/>
+                  <button type="button" onClick={() => setTool("select")}
+                          className={`${big} bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] shadow-sm`}><X size={18}/> Cancel</button>
+                </div>
+              </div>
+            );
+          })()}
           {/* Wire or Duct on: a bar of its own above the drawing (the Mirror copy
               bar's style, so the drawing gets shorter and nothing is covered,
               clear of the zoom buttons): what's being drawn and how, the
@@ -3643,6 +3828,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
             lineDraft={lineDraftView}
             lineGuide={endGuide || lineDraftView?.guide || null}
             onLineEndDown={readOnly ? null : onLineEndDown}
+            callout={{
+              onDown: onCalloutDown,
+              draft: tool === "callout" && calloutTip ? { tip: calloutTip, cursor: calloutCursor, colour: calloutColourChoice } : null,
+              placeholder: "Type the text",
+            }}
             onWireSelect={onWireSelect}
             spacePressed={spacePressed}
             DRAW={DRAW}
@@ -3675,7 +3865,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
           {/* Floating tool toolbar */}
           {/* Tools, labelled and big, with Floor plan (opens the sketch for
               this drawing, round-tripping back here) at the top. */}
-          <FloatingToolbar labelled tool={picking ? "several" : tool} tools={readOnly ? ["select", "wire", "duct"] : ["select", "wire", "duct", "several"]}
+          <FloatingToolbar labelled tool={picking ? "several" : tool} tools={readOnly ? ["select", "wire", "duct"] : ["select", "wire", "duct", "callout", "several"]}
             lead={{ label: "Floor plan", icon: FloorPlanIcon, tip: "Floor plan: draw or edit this floor's plan, to scale", onClick: () => openFloorPlan(activeSheet?.sketchId) }}
             setTool={(t) => {
               if (t === "several") { startPicking(); return; }
@@ -3687,6 +3877,35 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
           {/* Wall-type chooser — only while the wall tool is active */}
           {tool === "wall" && <WallTypeChooser value={wallType} onChange={setWallType} />}
+
+          {/* A callout selected: its text, colour, Delete and Done, floating
+              over the top of the drawing (so the drawing never shifts under a
+              drag), below the zoom buttons and clear of the tools. The text
+              box takes the typing as soon as one is placed. */}
+          {selectedCallout && tool === "select" && !readOnly && (() => {
+            const big = "min-h-[44px] px-3 rounded-xl text-[14px] font-semibold flex items-center gap-2 whitespace-nowrap";
+            const plain = `${big} bg-white dark:bg-[#22303D] text-[#1A2530] dark:text-slate-100 ring-1 ring-[#1A2530]/25 dark:ring-[#2A3947] hover:bg-slate-50 dark:hover:bg-[#283643] shadow-md`;
+            const chosen = `${big} bg-[#E6F6F8] dark:bg-[#22303D] text-[#1A2530] dark:text-slate-100 ring-2 ring-[#1A2530] dark:ring-[#5FD0E0] shadow-md`;
+            const action = `${big} bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] shadow-md`;
+            return (
+              <div role="region" aria-label="Callout" data-callout-bar="edit"
+                   className={`absolute ${openNote ? "top-[6.5rem]" : "top-16"} left-20 right-4 z-20 flex flex-wrap items-center justify-center gap-2 pointer-events-none [&>*]:pointer-events-auto`}>
+                <input ref={calloutInputRef} type="text" value={selectedCallout.text || ""} maxLength={CALLOUT.maxText}
+                  onChange={(e) => onCalloutText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); setSelectedAnnoId(null); }
+                  }}
+                  placeholder="Callout text, e.g. Check height with client"
+                  aria-label="Callout text"
+                  className="flex-1 basis-[180px] min-w-0 max-w-[440px] min-h-[44px] px-3 rounded-xl text-[15px] bg-white dark:bg-[#0E141B] text-slate-900 dark:text-slate-100 ring-1 ring-slate-300 dark:ring-[#2A3947] focus:ring-2 focus:ring-[#3FB7C9] focus:outline-none placeholder:text-slate-400 shadow-md"/>
+                <CalloutColours value={selectedCallout.colour || "black"} onChange={onCalloutColour} plain={plain} chosen={chosen} compact/>
+                <button type="button" onClick={deleteSelected} className={action} aria-label="Delete callout"><Trash2 size={17}/> Delete</button>
+                <button type="button" onClick={() => setSelectedAnnoId(null)} className={action}>
+                  <Check size={18}/> Done
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Floating zoom toolbar */}
           <ZoomControls
@@ -3753,6 +3972,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               onLine={readOnly ? null : (type, arrows) => { snapshot(); updateProject({ wires: wires.map(w => w.id === selectedWireId ? withLine(w, type, arrows) : w) }); }}
               updateLabel={updateLabel}
               updateAnnoText={updateAnnoText}
+              onCalloutText={readOnly ? null : onCalloutText}
+              onCalloutColour={readOnly ? null : onCalloutColour}
               setRotation={setRotation}
               setItemScale={setItemScale}
               rotateSelected={rotateSelected}

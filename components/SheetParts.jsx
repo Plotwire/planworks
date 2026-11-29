@@ -8,7 +8,7 @@ import {
   Palette as PaletteIcon, Ruler, Hand, Type, Printer, Settings, Search, Sun, Moon, Mail,
   ChevronRight, ChevronLeft, X, FileText, PanelLeftClose, PanelLeftOpen,
   Grid3x3, ChevronDown, Check, ClipboardList, Plus, Clock, LayoutPanelTop, ImagePlus, SlidersHorizontal, Building2, PencilRuler, Keyboard,
-  Crop, Info, BoxSelect, AirVent, ArrowLeft, Eye, EyeOff,
+  Crop, Info, BoxSelect, AirVent, ArrowLeft, Eye, EyeOff, MessageSquareDashed,
 } from "lucide-react";
 import {
   SYMBOLS, SYMBOL_META, CATEGORY_COLOURS, VIEWBOX,
@@ -18,6 +18,8 @@ import { pickerGroups, librarySymbols, picksFromSettings } from "@/lib/symbolLib
 import SymbolLibrary from "@/components/SymbolLibrary";
 import { findFurniture, FURNITURE, FURNITURE_VIEWBOX, FURNITURE_COLOUR } from "@/lib/furniture.jsx";
 import { drawSymbol } from "@/lib/symbolPdf";
+import { isCallout, isNote, drawCalloutPdf, CALLOUT_COLOURS } from "@/lib/callouts";
+import { CalloutMark, CalloutEditorMarks } from "@/components/CalloutMark";
 import { WIRE_STRENGTHS, normaliseWireStrength, wireStyle } from "@/lib/wireStrength";
 import { LINE_TYPES, LINE_ARROWS, DUCT_FLOWS, DUCT_ARROW_GAP, SQUARE_LABEL, screenArrowGap, lineType, lineArrows, ductFlow, lineLook, lineArrowMarks, flowArrows, visibleEnds, linePoints, symbolGap, linesUsed } from "@/lib/lineTypes";
 import { FLOOR_LINKS } from "@/lib/symbolDrafts/marks";
@@ -72,6 +74,8 @@ const TOOLS = {
   duct:   { icon: AirVent,       label: "Duct",   hint: "D", tip: "Duct: click the start, then the end (e.g. an extractor to the outside wall)" },
   wall:   { icon: BrickWall,     label: "Wall",   hint: "" },
   note:   { icon: Type,          label: "Note",   hint: "N" },
+  // A box of text with an arrow to a spot on the drawing (lib/callouts.js).
+  callout: { icon: MessageSquareDashed, label: "Callout", hint: "C", tip: "Callout: click the spot to point at, then where the box goes, and type" },
   // Pick several symbols (a box, or taps) for Mirror copy.
   several: { icon: BoxSelect,    label: "Select several", hint: "", tip: "Select several: pick symbols with a box or by tapping, then mirror copy them" },
 };
@@ -919,7 +923,7 @@ export function Workspace({
   onWallMouseDown,
   startRotating,
   multi = null, onViewportPointerDownCapture = null, lineDraft = null,
-  lineGuide = null, onLineEndDown = null,
+  lineGuide = null, onLineEndDown = null, callout = null,
 }) {
   /* ------------------------------------------------------------------------
    * Symbols went blurry on zoom and never recovered.
@@ -1032,6 +1036,7 @@ export function Workspace({
           lineDraft={lineDraft}
           lineGuide={lineGuide}
           onLineEndDown={onLineEndDown}
+          callout={callout}
         />
         </div>
       </div>
@@ -1064,7 +1069,7 @@ export function Sheet({
   onFurnitureMouseDown, startFurnRotating, startFurnResizing,
   onWallMouseDown,
   startRotating,
-  multi = null, lineDraft = null, lineGuide = null, onLineEndDown = null,
+  multi = null, lineDraft = null, lineGuide = null, onLineEndDown = null, callout = null,
 }) {
   const { access = {} } = useApp();
   const trial = Boolean(access.isTry);
@@ -1138,6 +1143,7 @@ export function Sheet({
         lineDraft={lineDraft}
         lineGuide={lineGuide}
         onLineEndDown={onLineEndDown}
+        callout={callout}
       />
 
       {/* TITLE BLOCK */}
@@ -1883,6 +1889,9 @@ function DrawingArea({
   lineGuide = null,
   // A press on a selected duct's end handle: (event, wireId, "start" | "end").
   onLineEndDown = null,
+  // Callouts (lib/callouts.js): { onDown(event, callout, "box" | "tip" |
+  // "size"), draft ({ tip, cursor, colour }: one being placed), placeholder }.
+  callout = null,
 }) {
   const placedById = useMemo(() => new Map(placed.map((p) => [p.id, p])), [placed]);
   // tool + selection come straight from the store now — no longer threaded
@@ -2019,8 +2028,9 @@ function DrawingArea({
           );
         })()}
 
-        {/* Annotations (leader lines first so they're behind text) */}
-        {annotations.map(a => {
+        {/* Annotations (leader lines first so they're behind text). Callouts
+            are drawn on their own, below. */}
+        {annotations.filter(isNote).map(a => {
           const isSel = a.id === selectedAnnoId;
           const stroke = colourMode === "mono" ? "#0a0a0a" : "#dc2626";
           // Compute leader line endpoints
@@ -2294,7 +2304,7 @@ function DrawingArea({
         })()}
 
         {/* Annotation text blocks (rendered last so they're on top) */}
-        {annotations.map(a => {
+        {annotations.filter(isNote).map(a => {
           const isSel = a.id === selectedAnnoId;
           const stroke = colourMode === "mono" ? "#0a0a0a" : "#dc2626";
           // Wrap text by guessing — split on newlines first, then split long lines
@@ -2334,6 +2344,25 @@ function DrawingArea({
             </g>
           );
         })}
+        {/* Callouts (lib/callouts.js), above everything placed, as in the
+            print sheet and the PDF. A press on the box selects it and moves
+            it (components/ElectricalPlanTool onCalloutDown). */}
+        {annotations.filter(isCallout).map(c => (
+          <CalloutMark key={c.id} c={c} colourMode={colourMode}
+            placeholder={callout?.placeholder || null}
+            boxProps={callout?.onDown ? {
+              style: { pointerEvents: "all", cursor: tool === "select" ? "move" : undefined },
+              onPointerDown: (e) => callout.onDown(e, c, "box"),
+            } : { style: { pointerEvents: "none" } }}/>
+        ))}
+        {callout && (() => {
+          const sel = selectedAnnoId ? annotations.find(a => a.id === selectedAnnoId && isCallout(a)) : null;
+          if (!sel && !callout.draft) return null;
+          return (
+            <CalloutEditorMarks selected={sel} draft={callout.draft} zoom={zoom} colourMode={colourMode} bounds={DRAW}
+              onHandleDown={tool === "select" && !spacePressed ? callout.onDown : null}/>
+          );
+        })()}
         {/* Wall draft — the in-progress polyline + rubber-band to the cursor.
             Rendered last so it sits on top while drawing. */}
         {wallDraft && wallDraft.points && wallDraft.points.length > 0 && (() => {
@@ -2423,6 +2452,7 @@ export function Inspector({
   selectedItem, selectedAnno, wireSelected, selectedWire = null, onLine = null,
   updateLabel, updateAnnoText, setRotation, setItemScale,
   rotateSelected, deleteSelected, placed, onCollapse, onEditFloorPlan = null,
+  onCalloutText = null, onCalloutColour = null,
 }) {
   return (
     <SidePanel side="right" title="Inspector" onCollapse={onCollapse}>
@@ -2434,6 +2464,13 @@ export function Inspector({
           setRotation={setRotation}
           setItemScale={setItemScale}
           rotateSelected={rotateSelected}
+          deleteSelected={deleteSelected}
+        />
+      ) : selectedAnno && isCallout(selectedAnno) ? (
+        <CalloutInspector
+          callout={selectedAnno}
+          onText={onCalloutText}
+          onColour={onCalloutColour}
           deleteSelected={deleteSelected}
         />
       ) : selectedAnno ? (
@@ -2560,6 +2597,40 @@ function AnnoInspector({ anno, updateAnnoText, deleteSelected }) {
       <button onClick={deleteSelected}
         className={`w-full ${PANEL_BTN_DANGER}`}>
         <Trash2 size={12}/> Delete annotation
+      </button>
+    </div>
+  );
+}
+
+// A selected callout (lib/callouts.js): its text and colour, and Delete. The
+// same as the callout bar over the drawing (components/ElectricalPlanTool).
+function CalloutInspector({ callout, onText, onColour, deleteSelected }) {
+  return (
+    <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div>
+        <div className={`${PANEL_LABEL} mb-2`}>Callout</div>
+        <div className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed">
+          Drag the box to move it, the round dot to move the arrow tip, and the square corner to resize the box.
+        </div>
+      </div>
+      <div>
+        <div className={`${PANEL_LABEL} mb-1.5`}>Text</div>
+        <textarea
+          data-callout-inspector-text=""
+          value={callout.text || ""}
+          onChange={(e) => onText && onText(e.target.value)}
+          rows={4} maxLength={300}
+          className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0E141B] rounded-lg ring-1 ring-slate-200 dark:ring-[#2A3947] focus:ring-[#3FB7C9]/40 focus:bg-white focus:outline-none transition-all text-slate-900 dark:text-slate-100 resize-none"
+        />
+      </div>
+      <div>
+        <div className={`${PANEL_LABEL} mb-1.5`}>Colour</div>
+        <LineOptions label="Callout colour" value={callout.colour || "black"} onChange={(v) => onColour && onColour(v)}
+          options={CALLOUT_COLOURS.map((c) => ({ value: c.key, label: c.label }))}/>
+      </div>
+      <button onClick={deleteSelected}
+        className={`w-full ${PANEL_BTN_DANGER}`}>
+        <Trash2 size={12}/> Delete callout
       </button>
     </div>
   );
@@ -4699,7 +4770,7 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
     let scaleEl = null;
     let savedScaleTransform = null;
     try {
-      const [{ PDFDocument, StandardFonts, degrees, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix }, h2cMod] = await Promise.all([import("pdf-lib"), import("html2canvas")]);
+      const [{ PDFDocument, StandardFonts, degrees, rgb, pushGraphicsState, popGraphicsState, concatTransformationMatrix, rectangle, clip, endPath }, h2cMod] = await Promise.all([import("pdf-lib"), import("html2canvas")]);
       const html2canvas = h2cMod.default;
       const pageEls = document.querySelectorAll("#print-root .print-page");
       // Preview is scaled to fit the screen (.pp-scale). html2canvas measures the
@@ -4842,6 +4913,15 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
           saved.push([gEl, "visibility", gEl.style.visibility]);
           gEl.style.visibility = "hidden";
         }
+        // Callouts (lib/callouts.js) likewise: drawn as vector after the
+        // symbols, so they sit on top of them as on screen.
+        const callouts = ((sheets[i] && sheets[i].annotations) || []).filter(isCallout);
+        if (callouts.length) {
+          for (const cEl of el.querySelectorAll("[data-callout]")) {
+            saved.push([cEl, "visibility", cEl.style.visibility]);
+            cEl.style.visibility = "hidden";
+          }
+        }
 
         let overlayCanvas;
         try {
@@ -4870,6 +4950,20 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
           } catch (e) {
             console.warn("PDF export: skipped a symbol —", e && e.message, job && job.prims);
           }
+        }
+
+        // Then the callouts, kept to the drawing area as the sheet keeps them.
+        if (callouts.length) {
+          const charset = new Set(fontBold.getCharacterSet());
+          page.pushOperators(pushGraphicsState(), rectangle(DRAW.x * sx, PAGE_H - (DRAW.y + DRAW.h) * sy, DRAW.w * sx, DRAW.h * sy), clip(), endPath());
+          for (const c of callouts) {
+            try {
+              drawCalloutPdf(page, c, { DRAW, sx, sy, PAGE_H, colourMode, font: fontBold, charset }, { rgb });
+            } catch (e) {
+              console.warn("PDF export: skipped a callout —", e && e.message);
+            }
+          }
+          page.pushOperators(popGraphicsState());
         }
       }
 
@@ -5156,7 +5250,7 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
             return <g key={w.id}><LineMark pts={pts} w={w} look={look} stroke={look.colour} width={look.width}/></g>;
           });
         })()}
-        {annotations.map(a => {
+        {annotations.filter(isNote).map(a => {
           const stroke = colourMode === "mono" ? "#0a0a0a" : "#dc2626";
           const dx = a.anchorX - a.x;
           const dy = a.anchorY - a.y;
@@ -5203,7 +5297,7 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
             </g>
           );
         })}
-        {annotations.map(a => {
+        {annotations.filter(isNote).map(a => {
           const stroke = colourMode === "mono" ? "#0a0a0a" : "#dc2626";
           const lines = a.text.split("\n").flatMap(line => wrapText(line, 22));
           const padding = 4;
@@ -5237,6 +5331,7 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
             </g>
           );
         })}
+        {annotations.filter(isCallout).map(c => <CalloutMark key={c.id} c={c} colourMode={colourMode}/>)}
       </svg>
     </div>
   );

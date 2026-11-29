@@ -50,6 +50,12 @@ export interface Annotation {
   anchorX: number;
   anchorY: number;
   text: string;
+  /** A callout (lib/callouts.js): x, y are its box's top-left, w and h its
+   *  size, colour "black" | "teal" | "red". A plain note has no kind. */
+  kind?: 'callout';
+  w?: number;
+  h?: number;
+  colour?: 'black' | 'teal' | 'red';
 }
 
 /**
@@ -115,7 +121,7 @@ export interface Project {
   activeSheetId: ID;
 }
 
-export type Tool = 'select' | 'pan' | 'wire' | 'duct' | 'note' | 'wall' | 'stamp';
+export type Tool = 'select' | 'pan' | 'wire' | 'duct' | 'note' | 'wall' | 'stamp' | 'callout';
 
 /** What's currently selected (runtime UI state, never persisted). */
 export type Selection =
