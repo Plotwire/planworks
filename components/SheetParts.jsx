@@ -8,7 +8,7 @@ import {
   Palette as PaletteIcon, Ruler, Hand, Type, Printer, Settings, Search, Sun, Moon, Mail,
   ChevronRight, ChevronLeft, X, FileText, PanelLeftClose, PanelLeftOpen,
   Grid3x3, ChevronDown, Check, ClipboardList, Plus, Clock, LayoutPanelTop, ImagePlus, SlidersHorizontal, Building2, PencilRuler, Keyboard,
-  Crop, Info, BoxSelect, AirVent, ArrowLeft, Eye, EyeOff, MessageSquareDashed,
+  Crop, Info, BoxSelect, AirVent, ArrowLeft, Eye, EyeOff, MessageSquareDashed, Pentagon,
 } from "lucide-react";
 import {
   SYMBOLS, SYMBOL_META, CATEGORY_COLOURS, VIEWBOX,
@@ -20,6 +20,8 @@ import { findFurniture, FURNITURE, FURNITURE_VIEWBOX, FURNITURE_COLOUR } from "@
 import { drawSymbol } from "@/lib/symbolPdf";
 import { isCallout, isNote, drawCalloutPdf, CALLOUT_COLOURS } from "@/lib/callouts";
 import { CalloutMark, CalloutEditorMarks } from "@/components/CalloutMark";
+import { isZone, legendZones, zoneColour, zoneOpacity, ZONE_COLOURS, ZONE } from "@/lib/zones";
+import { ZoneLayer, ZoneEditorMarks } from "@/components/ZoneMark";
 import { WIRE_STRENGTHS, normaliseWireStrength, wireStyle } from "@/lib/wireStrength";
 import { LINE_TYPES, LINE_ARROWS, DUCT_FLOWS, DUCT_ARROW_GAP, SQUARE_LABEL, screenArrowGap, lineType, lineArrows, ductFlow, lineLook, lineArrowMarks, flowArrows, visibleEnds, linePoints, symbolGap, linesUsed } from "@/lib/lineTypes";
 import { FLOOR_LINKS } from "@/lib/symbolDrafts/marks";
@@ -76,6 +78,8 @@ const TOOLS = {
   note:   { icon: Type,          label: "Note",   hint: "N" },
   // A box of text with an arrow to a spot on the drawing (lib/callouts.js).
   callout: { icon: MessageSquareDashed, label: "Callout", hint: "C", tip: "Callout: click the spot to point at, then where the box goes, and type" },
+  // A shaded area of the plan with its name, for zone charts (lib/zones.js).
+  zone:   { icon: Pentagon,      label: "Zone",   hint: "Z", tip: "Zone: click round the corners of an area, double-click to close it, then name it (fire alarm zone charts)" },
   // Pick several symbols (a box, or taps) for Mirror copy.
   several: { icon: BoxSelect,    label: "Select several", hint: "", tip: "Select several: pick symbols with a box or by tapping, then mirror copy them" },
 };
@@ -923,7 +927,7 @@ export function Workspace({
   onWallMouseDown,
   startRotating,
   multi = null, onViewportPointerDownCapture = null, lineDraft = null,
-  lineGuide = null, onLineEndDown = null, callout = null,
+  lineGuide = null, onLineEndDown = null, callout = null, zone = null,
 }) {
   /* ------------------------------------------------------------------------
    * Symbols went blurry on zoom and never recovered.
@@ -1037,6 +1041,7 @@ export function Workspace({
           lineGuide={lineGuide}
           onLineEndDown={onLineEndDown}
           callout={callout}
+          zone={zone}
         />
         </div>
       </div>
@@ -1069,7 +1074,7 @@ export function Sheet({
   onFurnitureMouseDown, startFurnRotating, startFurnResizing,
   onWallMouseDown,
   startRotating,
-  multi = null, lineDraft = null, lineGuide = null, onLineEndDown = null, callout = null,
+  multi = null, lineDraft = null, lineGuide = null, onLineEndDown = null, callout = null, zone = null,
 }) {
   const { access = {} } = useApp();
   const trial = Boolean(access.isTry);
@@ -1111,7 +1116,7 @@ export function Sheet({
       }}/>
 
       {/* LEGEND COLUMN */}
-      <LegendColumn legendItems={legendItems} colourMode={colourMode} wires={wires} wireStrength={wireStrength} />
+      <LegendColumn legendItems={legendItems} colourMode={colourMode} wires={wires} wireStrength={wireStrength} zones={legendZones(annotations)} />
 
       {/* NOTES COLUMN */}
       <NotesColumn notes={notes} updateNotes={updateNotes} />
@@ -1144,6 +1149,7 @@ export function Sheet({
         lineGuide={lineGuide}
         onLineEndDown={onLineEndDown}
         callout={callout}
+        zone={zone}
       />
 
       {/* TITLE BLOCK */}
@@ -1214,7 +1220,25 @@ function LegendLines({ wires, colourMode, wireStrength }) {
   });
 }
 
-function LegendColumn({ legendItems, colourMode, wires = [], wireStrength }) {
+// Zones ticked "Show in legend" (lib/zones.js): a swatch as the zone is
+// drawn, and its name. Nothing when there are none.
+function LegendZones({ zones }) {
+  return (zones || []).map((z) => {
+    const hex = zoneColour(z.colour).hex;
+    return (
+      <div key={z.id} data-legend-zone={z.id} style={LEGEND_ROW}>
+        <svg viewBox="0 0 22 22" width={22} height={22} style={{ flexShrink: 0 }}>
+          <rect x={3} y={3} width={16} height={16} fill={hex} fillOpacity={zoneOpacity(z)} stroke={hex} strokeWidth={ZONE.stroke}/>
+        </svg>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>{String(z.name).trim()}</div>
+        </div>
+      </div>
+    );
+  });
+}
+
+function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones = [] }) {
   return (
     <div style={{
       position: "absolute",
@@ -1234,7 +1258,7 @@ function LegendColumn({ legendItems, colourMode, wires = [], wireStrength }) {
         </div>
       )}
 
-      {legendItems.length === 0 ? null : (
+      {legendItems.length === 0 && !zones.length ? null : (
         <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
           {legendItems.map(({ id, symbol, meta }) => {
             const cols = resolveColours(id, colourMode);
@@ -1265,6 +1289,7 @@ function LegendColumn({ legendItems, colourMode, wires = [], wireStrength }) {
             );
           })}
           <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
+          <LegendZones zones={zones} />
         </div>
       )}
     </div>
@@ -1892,6 +1917,10 @@ function DrawingArea({
   // Callouts (lib/callouts.js): { onDown(event, callout, "box" | "tip" |
   // "size"), draft ({ tip, cursor, colour }: one being placed), placeholder }.
   callout = null,
+  // Zones (lib/zones.js): { onFillDown(event, zone), onHandleDown(event,
+  // zone, "corner" | "side", index), activeCorner, draft ({ points, cursor,
+  // colour }: one being drawn) }.
+  zone = null,
 }) {
   const placedById = useMemo(() => new Map(placed.map((p) => [p.id, p])), [placed]);
   // tool + selection come straight from the store now — no longer threaded
@@ -1972,6 +2001,9 @@ function DrawingArea({
 
       <svg width={DRAW.w} height={DRAW.h}
            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}>
+        {/* Zones (lib/zones.js) first, under everything else, as in the print
+            sheet. A press on one is ElectricalPlanTool's onZoneFillDown. */}
+        <ZoneLayer annotations={annotations} onFillDown={zone ? zone.onFillDown : null}/>
         {/* Wires and ducts: straight between two symbols, or a run with free
             ends and bends (lib/lineTypes.js linePoints) */}
         {wires.map(w => {
@@ -2363,6 +2395,16 @@ function DrawingArea({
               onHandleDown={tool === "select" && !spacePressed ? callout.onDown : null}/>
           );
         })()}
+        {/* A selected zone's corner handles, and a zone being drawn: on top,
+            so they can always be grabbed. Never printed. */}
+        {zone && (() => {
+          const sel = selectedAnnoId ? annotations.find(a => a.id === selectedAnnoId && isZone(a)) : null;
+          if (!sel && !zone.draft) return null;
+          return (
+            <ZoneEditorMarks selected={sel} activeCorner={sel ? zone.activeCorner : null} draft={zone.draft} zoom={zoom}
+              onHandleDown={tool === "select" && !spacePressed ? zone.onHandleDown : null}/>
+          );
+        })()}
         {/* Wall draft — the in-progress polyline + rubber-band to the cursor.
             Rendered last so it sits on top while drawing. */}
         {wallDraft && wallDraft.points && wallDraft.points.length > 0 && (() => {
@@ -2452,7 +2494,7 @@ export function Inspector({
   selectedItem, selectedAnno, wireSelected, selectedWire = null, onLine = null,
   updateLabel, updateAnnoText, setRotation, setItemScale,
   rotateSelected, deleteSelected, placed, onCollapse, onEditFloorPlan = null,
-  onCalloutText = null, onCalloutColour = null,
+  onCalloutText = null, onCalloutColour = null, zoneActions = null,
 }) {
   return (
     <SidePanel side="right" title="Inspector" onCollapse={onCollapse}>
@@ -2466,6 +2508,8 @@ export function Inspector({
           rotateSelected={rotateSelected}
           deleteSelected={deleteSelected}
         />
+      ) : selectedAnno && isZone(selectedAnno) ? (
+        <ZoneInspector zone={selectedAnno} actions={zoneActions} deleteSelected={deleteSelected} />
       ) : selectedAnno && isCallout(selectedAnno) ? (
         <CalloutInspector
           callout={selectedAnno}
@@ -2597,6 +2641,67 @@ function AnnoInspector({ anno, updateAnnoText, deleteSelected }) {
       <button onClick={deleteSelected}
         className={`w-full ${PANEL_BTN_DANGER}`}>
         <Trash2 size={12}/> Delete annotation
+      </button>
+    </div>
+  );
+}
+
+// A selected zone (lib/zones.js): its name, colour, how see-through it is,
+// whether the legend lists it, taking out the chosen corner, and Delete. The
+// same as the zone bar over the drawing (components/ElectricalPlanTool), with
+// the fill's strength here only. actions: null when it can't be changed.
+function ZoneInspector({ zone, actions, deleteSelected }) {
+  const a = actions || {};
+  const off = !actions;
+  return (
+    <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div>
+        <div className={`${PANEL_LABEL} mb-2`}>Zone</div>
+        <div className="text-[10px] text-slate-600 dark:text-slate-300 leading-relaxed">
+          Drag inside it to move it, a round corner to move that corner, and a + to add a corner. Tap a corner to choose it, then Remove corner (or Delete) takes it out.
+        </div>
+      </div>
+      <div>
+        <div className={`${PANEL_LABEL} mb-1.5`}>Name</div>
+        <input data-zone-inspector-name="" type="text" value={zone.name || ""} maxLength={ZONE.maxName} disabled={off}
+          onChange={(e) => a.onName && a.onName(e.target.value)}
+          placeholder="e.g. Zone 1 – Ground floor east"
+          className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0E141B] rounded-lg ring-1 ring-slate-200 dark:ring-[#2A3947] focus:ring-[#3FB7C9]/40 focus:bg-white focus:outline-none transition-all text-slate-900 dark:text-slate-100 placeholder:text-slate-400"/>
+      </div>
+      <div>
+        <div className={`${PANEL_LABEL} mb-1.5`}>Colour</div>
+        <div role="radiogroup" aria-label="Zone colour" className="grid grid-cols-4 gap-1">
+          {ZONE_COLOURS.map((c) => (
+            <button key={c.key} type="button" role="radio" aria-checked={zone.colour === c.key} disabled={off}
+              onClick={() => a.onColour && a.onColour(c.key)}
+              className={`${panelChoice(zone.colour === c.key)} flex items-center justify-center gap-1`}>
+              <span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm ring-1 ring-black/20" style={{ background: c.hex }}/>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <span className={PANEL_LABEL}>Shading</span>
+          <span className="tabular-nums text-slate-800 dark:text-slate-200 text-[10px]">{Math.round(zoneOpacity(zone) * 100)}%</span>
+        </div>
+        <input type="range" min={ZONE.minOpacity} max={ZONE.maxOpacity} step="0.05" value={zoneOpacity(zone)} disabled={off}
+          aria-label="Zone shading" onChange={(e) => a.onOpacity && a.onOpacity(parseFloat(e.target.value))}
+          className="w-full accent-[#3FB7C9]"/>
+      </div>
+      <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200">
+        <input type="checkbox" checked={!!zone.legend} disabled={off} onChange={(e) => a.onLegend && a.onLegend(e.target.checked)}
+          className="w-4 h-4 accent-[#2C97A8]"/>
+        Show in the legend
+      </label>
+      {a.onRemoveCorner && a.canRemoveCorner && (
+        <button onClick={a.onRemoveCorner} className={`w-full ${PANEL_BTN}`}>
+          Remove the chosen corner
+        </button>
+      )}
+      <button onClick={deleteSelected} disabled={off} className={`w-full ${PANEL_BTN_DANGER}`}>
+        <Trash2 size={12}/> Delete zone
       </button>
     </div>
   );
@@ -5140,7 +5245,7 @@ function PrintSheet({ meta, notes, bgImage, placed, wires, annotations, legendIt
         height: SHEET.height - SHEET.margin*2,
         border: "1px solid #0a0a0a",
       }}/>
-      <LegendColumnStatic legendItems={legendItems} colourMode={colourMode} wires={wires} wireStrength={wireStrength} />
+      <LegendColumnStatic legendItems={legendItems} colourMode={colourMode} wires={wires} wireStrength={wireStrength} zones={legendZones(annotations)} />
       <NotesColumnStatic notes={notes} />
       <DrawingAreaStatic
         DRAW={DRAW}
@@ -5156,7 +5261,7 @@ function PrintSheet({ meta, notes, bgImage, placed, wires, annotations, legendIt
   );
 }
 
-function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength }) {
+function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength, zones = [] }) {
   return (
     <div style={{
       position: "absolute",
@@ -5194,6 +5299,7 @@ function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength 
         );
       })}
       <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
+      <LegendZones zones={zones} />
     </div>
   );
 }
@@ -5241,6 +5347,7 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
       <ScaleBar bg={bgImage} />
       <svg width={DRAW.w} height={DRAW.h}
            style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+        <ZoneLayer annotations={annotations}/>
         {(() => {
           const byId = new Map(placed.map((p) => [p.id, p]));
           return wires.map(w => {
