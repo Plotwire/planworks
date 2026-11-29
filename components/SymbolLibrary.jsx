@@ -272,9 +272,10 @@ export default function SymbolLibrary({ onClose, modal = false }) {
 }
 
 const CSS = `
+/* The app's shared colours (app/globals.css --pw-...): they change for dark mode by themselves. */
 .pw-lib{position:fixed; inset:0; z-index:1; overflow:auto; padding:28px 20px 48px;
-  --teal:#3FB7C9; --teal-600:#2C97A8; --teal-700:#22808F; --navy:#1A2530;
-  --paper:#F4F6F9; --surface:#FFFFFF; --line:#E6EBF1; --ink:#0E141B; --ink-2:#3A4654; --muted:#697785; --on:#EAF6F7;
+  --teal:var(--pw-teal); --navy:var(--action-ink);
+  --paper:var(--pw-paper); --surface:var(--pw-surface); --line:var(--pw-line); --ink:var(--pw-ink); --ink-2:var(--pw-ink-2); --muted:var(--pw-muted); --on:#EAF6F7;
   background:var(--paper); color:var(--ink);
   font-family:var(--font-inter),system-ui,sans-serif; -webkit-font-smoothing:antialiased}
 .pw-lib.is-modal{z-index:80; background:rgba(10,20,25,.55); padding:24px 16px}
@@ -284,7 +285,7 @@ const CSS = `
 .pw-lib.is-page .lib-sheet{max-width:none}
 .pw-lib.is-page .lib-status{margin-left:auto}
 .pw-lib *{box-sizing:border-box}
-html.dark .pw-lib{--paper:#0E141B; --surface:#16202B; --line:#263441; --ink:#E7EDF3; --ink-2:#C3CEDA; --muted:#8B99A8; --on:#123039}
+html.dark .pw-lib{--on:#123039}
 html.dark .pw-lib.is-modal{background:rgba(0,0,0,.6)}
 
 .pw-lib .lib-sheet{max-width:1180px; margin:0 auto; background:var(--surface); border:1px solid var(--line); border-radius:18px; overflow:hidden}

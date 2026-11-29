@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { LogOut, ShieldCheck } from "lucide-react";
+import { LogOut, ShieldCheck, Moon, Sun } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { StatusIcon } from "@/components/StatusMark";
 import { getContext, getPickLists, activateWorker } from "@/lib/timesheets/entries";
@@ -16,7 +16,9 @@ import WorkerWeek, { WORKER_CSS } from "@/components/timesheets/WorkerWeek";
 // Sign-out here ends the Supabase session and nothing else, on purpose. The
 // owner's sign-out also clears what is kept on the device, and an owner may
 // share this device: their unsent work must stay.
-export default function OperativeApp({ user }) {
+// theme / onToggleTheme: the app's light/dark setting (components/AppShell.jsx),
+// switched with the button by Sign out, as on every other screen.
+export default function OperativeApp({ user, theme = "light", onToggleTheme = null }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [ctx, setCtx] = useState(null);
@@ -92,6 +94,12 @@ export default function OperativeApp({ user }) {
           <div className="tsw-name">{ctx?.name || "Timesheets"}</div>
           <div className="tsw-company">{ctx?.company || user?.email || ""}</div>
         </div>
+        {onToggleTheme && (
+          <button type="button" className="tsw-icon-btn" onClick={onToggleTheme}
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}>
+            {theme === "dark" ? <Sun strokeWidth={2} /> : <Moon strokeWidth={2} />}
+          </button>
+        )}
         <button type="button" className="tsw-icon-btn" onClick={signOut} disabled={busy} aria-label="Sign out" title="Sign out">
           <LogOut strokeWidth={2} />
         </button>
