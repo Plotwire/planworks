@@ -351,7 +351,7 @@ test("the Quote screen: Switch to grouped quote only on an old quote, with a pre
   const open = boq.slice(boq.indexOf("const openSwitch = () => {"), boq.indexOf("const confirmSwitch"));
   assert.doesNotMatch(open, /setBoq\(/);
   assert.match(open, /groupBoq\(boq, project, SYMBOL_META, findSymbol, boqPrefs\)/);
-  assert.match(boq, /const confirmSwitch = \(\) => \{\n\s*if \(!switchView\) return;\n\s*setBoq\(switchView\.next\);/);
+  assert.match(boq, /const confirmSwitch = \(\) => \{\n\s*if \(!switchView\) return;[\s\S]{0,80}\n\s*setBoq\(switchView\.next\);/);
   // Back to the old layout: exactly the quote kept from before switching.
   assert.match(boq, /setBoq\(boq\.prevLayout\);/);
   // The preview shows the same pages Download PDF makes, the totals and the changes.

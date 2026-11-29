@@ -20,6 +20,8 @@ const Lib = L.library();
 const { SECONDFIX_SYMBOLS } = L.boq();
 // Product families on grouped quotes (lib/quoteFamilies.js).
 const F = require(path.join(L.ROOT, "lib/quoteFamilies.js"));
+// ...and their sections (lib/quoteSections.js).
+const Q = require(path.join(L.ROOT, "lib/quoteSections.js"));
 
 // Master as it was just before the Symbol Library was merged (13 Oct 2026).
 // Pinned rather than "master": master now holds the library, so comparing
@@ -119,6 +121,15 @@ for (const [k, list] of Object.entries(SECONDFIX_SYMBOLS)) for (const id of list
     if (seen.has(id)) err(`${id} is in quote family ${seen.get(id)} and grouped line ${k}`);
   }
   for (const id of Object.keys(F.BOX_DEFAULTS)) if (!S.findSymbol(id)) err(`back box list names unknown symbol ${id}`);
+  // Every symbol that can be quoted is in exactly one quote section.
+  const inSection = new Map();
+  for (const [sec, ids] of Object.entries(Q.SYMBOL_SECTIONS)) for (const id of ids) {
+    if (!S.findSymbol(id)) err(`quote section ${sec} names unknown symbol ${id}`);
+    if (inSection.has(id)) err(`${id} is in quote sections ${inSection.get(id)} and ${sec}`);
+    inSection.set(id, sec);
+  }
+  for (const s of cat) if (s.category !== "marks" && !inSection.has(s.id)) err(`${s.id}: no quote section (lib/quoteSections.js SYMBOL_SECTIONS)`);
+  for (const f of F.FAMILY_LIST) if (!Q.SECTION_KEYS.has(f.section)) err(`quote family ${f.key}: unknown section ${f.section}`);
 }
 if (Lib.allPicks().some((id) => S.findSymbol(id).draft)) err("a draft symbol can be ticked");
 if (Lib.pickerGroups(cat.filter((s) => s.draft).map((s) => s.id)).length) err("draft symbols reach the picker");
