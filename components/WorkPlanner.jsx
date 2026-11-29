@@ -145,7 +145,7 @@ function QuickAdd({ P, onSave, onCancel, onMore }) {
 // only ever shows the diary behind the link's token (`shared`) -- never the
 // viewer's own planner, even when they are signed in and the token is missing.
 // The week board's names column, in pixels.
-const NAMES_W = 200;
+const NAMES_W = 176;
 
 // framed: shown in the app's frame with the rail (app/planner,
 // components/shell/AppFrame.jsx), which scrolls and has its own top bar; the
@@ -989,10 +989,11 @@ export default function WorkPlanner({ sharedView = false, shared = null, framed 
     : ["duplicate", "move", "assign", "complete", "edit", ...(showTray ? ["unschedule"] : []), "-", "delete"]);
   const dupCount = dupCopies(duplicating).length;
   const windowList = windowDays();
-  // The week grid's narrowest: the names column, then wider days than before
-  // (weekdays 180px, weekend days 120px); on a bigger screen they share the
-  // spare width.
-  const rowMin = NAMES_W + cols.reduce((s, d) => s + (d >= 5 ? 120 : 180), 0);
+  // The week grid's narrowest: the names column, weekdays 148px, weekend
+  // days 100px -- a whole week fits a 1280px laptop beside the rail. On a
+  // wider screen the days share all the spare width (the board is full width
+  // now), so they're wider than before: about 250px on a 1920px screen.
+  const rowMin = NAMES_W + cols.reduce((s, d) => s + (d >= 5 ? 100 : 148), 0);
 
   return (
     <div className={"wp-page" + (dragging ? " wp-dragging" : "")} style={{ minHeight: framed ? 0 : "100vh", display: "flex", flexDirection: "column", alignItems: "stretch", gap: 14, fontFamily: FONTS, background: framed ? "transparent" : P.page }}>
