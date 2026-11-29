@@ -2,14 +2,19 @@
 // The Work Planner's look: fonts, palette, status pills and the job card.
 import React from "react";
 
-export const FONTS = "var(--font-barlow), system-ui, sans-serif";
-export const COND = "var(--font-barlow-condensed), var(--font-barlow), sans-serif";
-export const SEMI = "var(--font-barlow-semi-condensed), var(--font-barlow), sans-serif";
+// The app's fonts (app consistency, round 2), as everywhere else: Inter for
+// text and buttons, Space Grotesk for names and headings. (The planner used
+// the Barlow family before.)
+export const FONTS = "var(--font-inter), system-ui, sans-serif";
+export const COND = "var(--font-inter), system-ui, sans-serif";
+export const SEMI = "var(--font-space-grotesk), var(--font-inter), sans-serif";
 
 export function palette(dark) {
   return dark
-    ? { page: "#0E141B", surface: "#16202B", surfaceAlt: "#111A22", line: "#2A3947", line2: "#202C38", ink: "#E7EDF3", ink2: "#B6C2CE", muted: "#8595A3", header: "#12202B", headerText: "#EAF6F7", headerSub: "#8fb9bf", accent: "#3FB7C9", accent2: "#2C97A8", accentInk: "#052a30", activeTabBg: "#2C97A8", activeTabInk: "#04252b", today: "#12303a", cell: "#16202B", cellNarrow: "#131d26", rowSep: "#243341", colHead: "#12202B", drop: "rgba(63,183,201,.16)", amber: "#F2B233", amberBg: "#2b2412", amberLine: "#8a6a1e", menuHover: "#1f2d3a" }
-    : { page: "#e9eef0", surface: "#ffffff", surfaceAlt: "#f2f6f7", line: "#cfd8da", line2: "#dbe3e4", ink: "#203038", ink2: "#3a4a52", muted: "#6f7d84", header: "#2C3E50", headerText: "#ffffff", headerSub: "#b7c6d2", accent: "#3FB7C9", accent2: "#2C97A8", accentInk: "#08313a", activeTabBg: "#2C97A8", activeTabInk: "#ffffff", today: "#eaf6f7", cell: "#ffffff", cellNarrow: "#f6f9fa", rowSep: "#d3dcde", colHead: "#2C3E50", drop: "rgba(63,183,201,.12)", amber: "#F2B233", amberBg: "#FFF8EC", amberLine: "#E6A23C", menuHover: "#EAF6F7" };
+    ? { page: "#0E141B", surface: "#16202B", surfaceAlt: "#111A22", line: "#263441", line2: "#202C38", ink: "#E7EDF3", ink2: "#B6C2CE", muted: "#8595A3", header: "#12202B", headerText: "#EAF6F7", headerSub: "#8fb9bf", accent: "#3FB7C9", accent2: "#2C97A8", accentInk: "#052a30", activeTabBg: "#2C97A8", activeTabInk: "#04252b", today: "#12303a", cell: "#16202B", cellNarrow: "#131d26", rowSep: "#243341", colHead: "#12202B", drop: "rgba(63,183,201,.16)", amber: "#F2B233", amberBg: "#2b2412", amberLine: "#8a6a1e", menuHover: "#1f2d3a" }
+    // Light: the app's own colours (app/globals.css --pw-...), not a grey of
+    // its own. Teal buttons carry navy text, as everywhere.
+    : { page: "#F4F6F9", surface: "#ffffff", surfaceAlt: "#F7F9FB", line: "#E6EBF1", line2: "#EEF2F6", ink: "#0E141B", ink2: "#3A4654", muted: "#697785", header: "#2C3E50", headerText: "#ffffff", headerSub: "#aab8c6", accent: "#3FB7C9", accent2: "#2C97A8", accentInk: "#08313a", activeTabBg: "#2C97A8", activeTabInk: "#1A2530", today: "#E2F4F7", cell: "#ffffff", cellNarrow: "#F7F9FB", rowSep: "#E6EBF1", colHead: "#2C3E50", drop: "rgba(63,183,201,.12)", amber: "#F2B233", amberBg: "#FFF8EC", amberLine: "#E6A23C", menuHover: "#EAF6F7" };
 }
 
 export const STATUS_TEXT = { booked: "Booked", done: "Done", cancelled: "Cancelled" };

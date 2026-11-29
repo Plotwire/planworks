@@ -59,8 +59,12 @@ export function useJobDrag(options) {
       if (s.y < r.top + EDGE && s.y > r.top - 20) { box.scrollTop -= speed(s.y - r.top); moved = true; }
       else if (s.y > r.bottom - EDGE && s.y < r.bottom + 20) { box.scrollTop += speed(r.bottom - s.y); moved = true; }
     }
-    if (s.y < EDGE) { window.scrollBy(0, -speed(s.y)); moved = true; }
-    else if (s.y > window.innerHeight - EDGE) { window.scrollBy(0, speed(window.innerHeight - s.y)); moved = true; }
+    // The page: in the app's frame it's the frame's scrolling area
+    // (components/shell/AppFrame.jsx .pw-page), not the window.
+    const page = box && box.closest ? box.closest(".pw-page") : null;
+    const scrollPage = (dy) => { if (page) page.scrollTop += dy; else window.scrollBy(0, dy); };
+    if (s.y < EDGE) { scrollPage(-speed(s.y)); moved = true; }
+    else if (s.y > window.innerHeight - EDGE) { scrollPage(speed(window.innerHeight - s.y)); moved = true; }
     if (moved) {
       const target = opt.current.resolveTarget(s.x, s.y, s.job, s.extra);
       setDrag((d) => (d ? { ...d, target } : d));

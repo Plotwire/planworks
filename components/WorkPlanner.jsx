@@ -144,7 +144,13 @@ function QuickAdd({ P, onSave, onCancel, onMore }) {
 // outside every gate (login, terms, paywall). So it is ALWAYS read-only and
 // only ever shows the diary behind the link's token (`shared`) -- never the
 // viewer's own planner, even when they are signed in and the token is missing.
-export default function WorkPlanner({ sharedView = false, shared = null }) {
+// The week board's names column, in pixels.
+const NAMES_W = 200;
+
+// framed: shown in the app's frame with the rail (app/planner,
+// components/shell/AppFrame.jsx), which scrolls and has its own top bar; the
+// shared view link (app/planner/view) is a page of its own, without the rail.
+export default function WorkPlanner({ sharedView = false, shared = null, framed = false }) {
   const router = useRouter();
   const { theme, access = {}, manageBilling, user } = useApp();
   // Try mode: no share link, no image share. Lapsed: no new share link (the
@@ -445,7 +451,7 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
     setMDay(d);
     setTimeout(() => {
       const el = document.querySelector("[data-today-col]");
-      if (el && gridRef.current) gridRef.current.scrollLeft = Math.max(0, el.offsetLeft - 200);
+      if (el && gridRef.current) gridRef.current.scrollLeft = Math.max(0, el.offsetLeft - NAMES_W);
     }, 30);
   };
   // Day view: step through the days that show, across the four weeks.
@@ -811,7 +817,7 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
       // The picture is drawn with this page's fonts, and on phones the board
       // isn't on screen, so some of its fonts may not have been fetched yet.
       const faces = [];
-      if (document.fonts) document.fonts.forEach((f) => { if (/barlow/i.test(f.family)) faces.push(f.load().catch(() => {})); });
+      if (document.fonts) document.fonts.forEach((f) => { if (/inter|grotesk/i.test(f.family)) faces.push(f.load().catch(() => {})); });
       await Promise.all(faces);
       // The picture is taken from html2canvas's own copy of the page, so the
       // planner on screen is never touched (on phones it isn't even shown; the
@@ -859,12 +865,12 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
   const fieldStyle = { width: "100%", fontFamily: FONTS, fontSize: 14, padding: "8px 10px", border: "1px solid " + P.line, borderRadius: 7, background: P.surface, color: P.ink, boxSizing: "border-box" };
 
   if (loading) {
-    return <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: P.page, fontFamily: FONTS, color: P.muted, fontSize: 13 }}>{"Loading planner…"}</div>;
+    return <div style={{ minHeight: framed ? "50vh" : "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: framed ? "transparent" : P.page, fontFamily: FONTS, color: P.muted, fontSize: 13 }}>{"Loading planner…"}</div>;
   }
 
   if (notFound) {
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: P.page, fontFamily: FONTS, padding: 24 }}>
+      <div style={{ minHeight: framed ? "50vh" : "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: framed ? "transparent" : P.page, fontFamily: FONTS, padding: 24 }}>
         <div style={{ maxWidth: 420, textAlign: "center", background: P.surface, border: "1px solid " + P.line, borderRadius: 14, padding: "28px 26px" }}>
           <div style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 20, color: P.ink, marginBottom: 8 }}>{"This link isn’t working"}</div>
           <div style={{ fontSize: 13.5, color: P.ink2, lineHeight: 1.5 }}>{"It may have been replaced with a newer one. Ask the office to send you the current link."}</div>
@@ -878,7 +884,7 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
   if (!sharedView && problem) {
     const noCopy = problem === "nocopy";
     return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: P.page, fontFamily: FONTS, padding: 24 }}>
+      <div style={{ minHeight: framed ? "50vh" : "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: framed ? "transparent" : P.page, fontFamily: FONTS, padding: 24 }}>
         <div role="alert" style={{ maxWidth: 440, textAlign: "center", background: P.surface, border: "1px solid " + P.line, borderRadius: 14, padding: "28px 26px" }}>
           <div style={{ fontFamily: SEMI, fontWeight: 700, fontSize: 20, color: P.ink, marginBottom: 8 }}>{noCopy ? "The planner isn’t on this device yet" : "The planner couldn’t be loaded"}</div>
           <div style={{ fontSize: 13.5, color: P.ink2, lineHeight: 1.5 }}>{noCopy
@@ -983,19 +989,22 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
     : ["duplicate", "move", "assign", "complete", "edit", ...(showTray ? ["unschedule"] : []), "-", "delete"]);
   const dupCount = dupCopies(duplicating).length;
   const windowList = windowDays();
-  const rowMin = 186 + cols.reduce((s, d) => s + (d >= 5 ? 92 : 128), 0); // the week grid's narrowest
+  // The week grid's narrowest: the names column, then wider days than before
+  // (weekdays 180px, weekend days 120px); on a bigger screen they share the
+  // spare width.
+  const rowMin = NAMES_W + cols.reduce((s, d) => s + (d >= 5 ? 120 : 180), 0);
 
   return (
-    <div className={"wp-page" + (dragging ? " wp-dragging" : "")} style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", gap: 14, fontFamily: FONTS, background: P.page }}>
+    <div className={"wp-page" + (dragging ? " wp-dragging" : "")} style={{ minHeight: framed ? 0 : "100vh", display: "flex", flexDirection: "column", alignItems: "stretch", gap: 14, fontFamily: FONTS, background: framed ? "transparent" : P.page }}>
       <style>{`
-        .wp-page{padding:32px 30px 44px}
-        .wp-cname{width:186px;flex:none}
+        .wp-page{padding:${framed ? "0" : "32px 30px 44px"}}
+        .wp-cname{width:${NAMES_W}px;flex:none}
         .wp-row{min-width:${rowMin}px}
         .wp-wt{min-width:280px}
         .wp-swipe{display:none}
         .wp-mobile{display:none;width:100%;max-width:640px}
         @media (max-width:900px){
-          .wp-page{padding:12px 8px 30px}
+          .wp-page{padding:${framed ? "0" : "12px 8px 30px"}}
           .wp-cname{width:112px}
           .wp-row{min-width:820px}
           .wp-wt{min-width:auto;font-size:17px !important}
@@ -1008,9 +1017,6 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
         .wp-dragging .wp-cell .wp-add{opacity:0}
         .wp-card:focus-visible{outline:2.5px solid ${P.accent};outline-offset:2px}
         .wp-field:focus{outline:none;border-color:${P.accent2};box-shadow:0 0 0 3px ${dark ? "rgba(63,183,201,.22)" : "rgba(44,151,168,.16)"}}
-        .wp-home{display:inline-flex;align-items:center;gap:7px;font-family:${COND};font-weight:700;font-size:14px;letter-spacing:.02em;padding:9px 16px;border-radius:8px;cursor:pointer;background:${P.surface};color:${P.ink};border:1px solid ${P.line};transition:background .15s ease,color .15s ease,border-color .15s ease}
-        .wp-home:hover{background:#2C97A8;color:#1A2530;border-color:#2C97A8}
-        .wp-home svg{display:block}
         .wp-tool{display:inline-flex;align-items:center;font-family:${COND};font-weight:700;font-size:14px;letter-spacing:.02em;padding:9px 14px;border-radius:8px;cursor:pointer;background:${P.surface};color:${P.ink};border:1px solid ${P.line}}
         .wp-tool:hover{border-color:${P.accent2}}
         .wp-tool[aria-pressed="true"]{border-color:${P.accent2};color:${P.accent2}}
@@ -1027,13 +1033,8 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
         ${dragging ? "body,body *{cursor:grabbing !important}" : ""}
       `}</style>
 
-      <div className="wp-toolbar" style={{ width: 1300, maxWidth: "100%", display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-        {!readOnly && (
-          <button className="wp-home" onClick={() => router.push("/")} title="Back to dashboard">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-            Dashboard
-          </button>
-        )}
+      <div className="wp-toolbar" style={{ width: "100%", display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        {/* Back to the dashboard: the rail on the left (in the app's frame). */}
         <button className="wp-tool" onClick={goToday} title="Jump to today">Today</button>
         <div className="wp-seg" role="group" aria-label="View">
           <button type="button" aria-pressed={view === "week"} onClick={() => changeView("week")}>Week</button>
@@ -1064,7 +1065,7 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
 
       {/* No signal: this device's copy (lib/device/plannerCopy.js), view only. */}
       {!sharedView && phase === "offline" && (
-        <div role="status" style={{ width: 1300, maxWidth: "100%", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 8px 6px 10px", borderRadius: 9, background: dark ? "#33290f" : "#FFFBEB", border: "1.5px solid " + (dark ? "#F59E0B" : "#FBBF24"), color: P.ink, fontSize: 13 }}>
+        <div role="status" style={{ width: "100%", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", padding: "6px 8px 6px 10px", borderRadius: 9, background: dark ? "#33290f" : "#FFFBEB", border: "1.5px solid " + (dark ? "#F59E0B" : "#FBBF24"), color: P.ink, fontSize: 13 }}>
           <StatusIcon tone="amber" size={20} />
           <span><b>Offline:</b> showing last saved{syncedAt ? " (" + savedWhen(syncedAt) + ")" : ""}. Changes need signal.</span>
           <button type="button" onClick={() => loadOwn()} style={{ ...btn(P, "primary"), marginLeft: "auto", padding: "4px 11px", fontSize: 12.5 }}>Try again</button>
@@ -1072,14 +1073,14 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
       )}
 
       {lapsed && (
-        <div role="status" style={{ width: 1300, maxWidth: "100%", display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", borderRadius: 10, background: P.amberBg, border: "1px solid " + P.amberLine, color: P.ink, fontSize: 13.5 }}>
+        <div role="status" style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", borderRadius: 10, background: P.amberBg, border: "1px solid " + P.amberLine, color: P.ink, fontSize: 13.5 }}>
           <span style={{ fontWeight: 700 }}>View-only</span>
           <span style={{ color: P.ink2 }}>{access.paymentOverdue ? "Your last payment didn’t go through, so the planner can’t be changed until it’s paid." : "Your subscription has ended, so the planner can’t be changed. All your jobs are still here."}</span>
           <button type="button" onClick={() => setViewOnly(true)} style={{ ...btn(P, "primary"), marginLeft: "auto", padding: "6px 12px", fontSize: 13 }}>{access.paymentOverdue ? "Pay now" : "Subscribe"}</button>
         </div>
       )}
 
-      <div className="wp-boardwrap" style={{ width: 1300, maxWidth: "100%", display: "flex", gap: 14, alignItems: "flex-start" }}>
+      <div className="wp-boardwrap" style={{ width: "100%", display: "flex", gap: 14, alignItems: "flex-start" }}>
       <div ref={cardRef} className="wp-board" style={{ flex: "1 1 auto", minWidth: 0, width: "100%", background: P.surface, border: "1px solid " + P.line, borderRadius: 14, overflow: "hidden", boxShadow: dark ? "0 16px 44px -22px rgba(0,0,0,.6)" : "0 16px 44px -22px rgba(20,40,50,.35)" }}>
         <div style={{ background: P.header, color: P.headerText, padding: "18px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: 13 }}>
@@ -1135,7 +1136,7 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
         )}
 
         {view === "day" ? (
-          <div ref={gridRef} className="wp-grid" style={{ maxHeight: "66vh", overflow: "auto", position: "relative" }}>
+          <div ref={gridRef} className="wp-grid" style={{ maxHeight: framed ? "max(360px, calc(100vh - 390px))" : "66vh", overflow: "auto", position: "relative" }}>
             <div className="wp-stick" style={{ display: "flex", minWidth: roster.length * 214, position: "sticky", top: 0, zIndex: 3, background: P.colHead }}>
               {roster.map((c) => (
                 <div key={c.id} style={{ flex: "1 1 0", minWidth: 210, padding: "11px 14px", color: P.headerText, borderRight: "1px solid rgba(255,255,255,.18)", display: "flex", alignItems: "center", gap: 9 }}>
@@ -1150,7 +1151,7 @@ export default function WorkPlanner({ sharedView = false, shared = null }) {
             </div>
           </div>
         ) : (
-        <div ref={gridRef} className="wp-grid" style={{ maxHeight: "62vh", overflow: "auto", position: "relative" }}>
+        <div ref={gridRef} className="wp-grid" style={{ maxHeight: framed ? "max(360px, calc(100vh - 340px))" : "62vh", overflow: "auto", position: "relative" }}>
         <div className="wp-row wp-stick" style={{ display: "flex", alignItems: "stretch", background: P.colHead, position: "sticky", top: 0, zIndex: 3 }}>
           <div className="wp-cname wp-stick" style={{ padding: "12px 16px", color: P.headerSub, position: "sticky", left: 0, zIndex: 4, backgroundColor: P.colHead, boxShadow: "3px 0 6px -3px rgba(10,25,35,.35)", fontFamily: COND, fontWeight: 600, fontSize: 13, letterSpacing: ".09em", textTransform: "uppercase", borderRight: "2px solid rgba(255,255,255,.22)" }}>Contractor</div>
           {colDays.map((d) => (
