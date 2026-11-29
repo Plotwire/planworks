@@ -12,11 +12,71 @@
   --action-ink: #1A2530;
 }
 
+/* ============================================================================
+ * PLOTWIRE THEME -- one set of colours and fonts for the whole app (app
+ * consistency, batch 1). The values are the dashboard's, which every section
+ * copied; screens use var(--pw-...) and Tailwind has the same names (pw-...,
+ * tailwind.config.js). Dark mode: html.dark, switched by components/AppShell.
+ *
+ * Nothing here is ever set on html/body as a font or colour, and nothing is
+ * a bare element rule: the drawing sheet and the printed / PDF pages keep
+ * their own look. Every shared class starts with "pw-".
+ * ========================================================================== */
+:root {
+  --pw-ink: #0E141B;
+  --pw-ink-2: #3A4654;
+  --pw-muted: #697785;
+  --pw-muted-2: #9AA6B2;
+  --pw-navy: #1A2530;        /* the rail */
+  --pw-navy-2: #22303D;
+  --pw-navy-line: #314250;
+  --pw-brand: #2C3E50;       /* navy headers and card heads */
+  --pw-teal: #3FB7C9;        /* accents and highlights (buttons use --action) */
+  --pw-paper: #F4F6F9;       /* page background */
+  --pw-surface: #FFFFFF;     /* cards */
+  --pw-line: #E6EBF1;
+  --pw-line-2: #EEF2F6;
+  --pw-blueprint: rgba(63,183,201,.14);
+  --pw-teal-soft: #E2F4F7;
+  --pw-teal-soft-line: rgba(44,151,168,.32);
+  /* Traffic lights (components/StatusMark.jsx): green done/ok, amber waiting,
+     red problem. Never teal -- teal is for buttons. */
+  --pw-green: #16A34A;  --pw-green-ink: #166534;  --pw-green-bg: #E7F6EC;
+  --pw-amber: #F59E0B;  --pw-amber-ink: #8A4B00;  --pw-amber-bg: #FFF4DE;
+  --pw-red: #DC2626;    --pw-red-ink: #B42318;    --pw-red-bg: #FDECEA;
+  --pw-grey-ink: #4A5560; --pw-grey-bg: #EEF1F3;
+  --pw-font: var(--font-inter), system-ui, sans-serif;               /* text */
+  --pw-font-head: var(--font-space-grotesk), system-ui, sans-serif;  /* headings, big numbers */
+  --pw-font-mono: var(--font-jetbrains-mono), monospace;             /* small labels */
+}
+html.dark {
+  --pw-ink: #E7EDF3;
+  --pw-ink-2: #B6C2CE;
+  --pw-muted: #8595A3;
+  --pw-muted-2: #6B7A88;
+  --pw-navy: #0A1016;
+  --pw-navy-2: #16202B;
+  --pw-navy-line: #283642;
+  --pw-paper: #0E141B;
+  --pw-surface: #16202B;
+  --pw-line: #263441;
+  --pw-line-2: #202C38;
+  --pw-blueprint: rgba(63,183,201,.10);
+  --pw-teal-soft: rgba(63,183,201,.14);
+  --pw-teal-soft-line: rgba(63,183,201,.35);
+  --pw-green-ink: #4ECB86;  --pw-green-bg: #123726;
+  --pw-amber-ink: #F5C26B;  --pw-amber-bg: #3A2A10;
+  --pw-red-ink: #F0A2A2;    --pw-red-bg: #3A1E22;
+  --pw-grey-ink: #AAB6C0;   --pw-grey-bg: #243341;
+}
+
 html, body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background: #f4f1ec;
+  /* The same grey as every screen (was a warm beige that showed between
+     pages and when a page bounced on a tablet). */
+  background: #F4F6F9;
 }
 html.dark, html.dark body {
   background: #0B1117;
@@ -106,3 +166,85 @@ html.dark, html.dark body {
 .pw-biz .biz-preview-scale { width: 1551px; height: 110px; transform: scale(0.371);
   transform-origin: top left; }
 .pw-biz .biz-preview { height: 61px; }
+
+/* ============================================================================
+ * SHARED PIECES (app consistency). One look for buttons, cards, page headers,
+ * tags and tables everywhere. Every class starts with "pw-" and none touches
+ * an element on its own, so nothing here can reach the drawing sheet or the
+ * printed / PDF pages.
+ * ========================================================================== */
+
+/* Buttons. Main action: solid teal with navy text (the standard). Plain:
+   white with a line. Delete: red outline. .is-sm for toolbars. */
+.pw-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 44px; padding: 0 18px; border-radius: 11px; border: 1px solid transparent;
+  font-family: var(--pw-font); font-size: 14px; font-weight: 600; line-height: 1;
+  white-space: nowrap; cursor: pointer; text-decoration: none;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease; }
+.pw-btn svg { width: 18px; height: 18px; flex: none; }
+.pw-btn.is-primary { background: var(--action); color: var(--action-ink); }
+.pw-btn.is-primary:hover:not(:disabled) { background: var(--action-hover); }
+.pw-btn.is-plain { background: var(--pw-surface); color: var(--pw-ink-2); border-color: var(--pw-line); }
+.pw-btn.is-plain:hover:not(:disabled) { color: var(--pw-ink); border-color: var(--teal-600); }
+.pw-btn.is-danger { background: var(--pw-surface); color: var(--pw-red-ink); border-color: var(--pw-red); }
+.pw-btn.is-danger:hover:not(:disabled) { background: var(--pw-red-bg); }
+.pw-btn.is-sm { height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12.5px; }
+.pw-btn.is-sm svg { width: 15px; height: 15px; }
+.pw-btn:disabled { opacity: .55; cursor: default; }
+.pw-btn:focus-visible { outline: 2px solid var(--pw-teal); outline-offset: 2px; }
+
+/* Square icon button (top bars): teal, navy icon. */
+.pw-icon-btn { width: 38px; height: 38px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: var(--action); color: var(--action-ink);
+  cursor: pointer; transition: background-color .16s ease; }
+.pw-icon-btn:hover { background: var(--action-hover); }
+.pw-icon-btn svg { width: 18px; height: 18px; }
+
+/* Card: white, 16px corners, thin line, soft shadow. .pw-card-head is the
+   optional navy strip on top (as on Timesheets). */
+.pw-card { background: var(--pw-surface); color: var(--pw-ink); border: 1px solid var(--pw-line);
+  border-radius: 16px; box-shadow: 0 1px 2px rgba(16,28,40,.04); overflow: hidden; }
+html.dark .pw-card { box-shadow: 0 1px 2px rgba(0,0,0,.4); }
+.pw-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 18px; background: var(--pw-brand); color: #fff;
+  font-family: var(--pw-font-head); font-size: 15px; font-weight: 600; }
+.pw-card-body { padding: 18px; }
+
+/* Page header (the dashboard's hero): small teal label, big title, a line
+   of text, actions on the right. */
+.pw-hero { position: relative; overflow: hidden; border-radius: 22px; color: #fff;
+  background: linear-gradient(120deg,#1A2530 0%,#233241 60%,#2C4150 100%);
+  padding: 30px 34px; margin-bottom: 26px; box-shadow: 0 18px 40px -12px rgba(16,28,40,.22);
+  font-family: var(--pw-font); }
+.pw-hero::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(var(--pw-blueprint) 1px,transparent 1px),linear-gradient(90deg,var(--pw-blueprint) 1px,transparent 1px);
+  background-size: 26px 26px; -webkit-mask-image: linear-gradient(105deg,transparent 40%,#000 100%); mask-image: linear-gradient(105deg,transparent 40%,#000 100%); }
+.pw-hero-glow { position: absolute; right: -80px; top: -90px; width: 340px; height: 340px; border-radius: 50%;
+  background: radial-gradient(circle,rgba(63,183,201,.32),transparent 68%); pointer-events: none; }
+.pw-hero-inner { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.pw-eyebrow { font-family: var(--pw-font-mono); font-size: 11.5px; letter-spacing: .16em; text-transform: uppercase;
+  color: var(--pw-teal); margin: 0 0 12px; }
+.pw-hero h1 { margin: 0 0 8px; font-family: var(--pw-font-head); font-weight: 600; font-size: 30px;
+  letter-spacing: -.02em; line-height: 1.08; }
+.pw-hero p { margin: 0; color: #aab8c6; font-size: 14.5px; max-width: 560px; line-height: 1.55; }
+.pw-hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .pw-hero { padding: 22px 20px; border-radius: 18px; }
+  .pw-hero h1 { font-size: 24px; }
+}
+
+/* Tags: one pill, traffic-light tones. Never teal. */
+.pw-tag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px;
+  border-radius: 999px; font-family: var(--pw-font); font-size: 11.5px; font-weight: 600;
+  line-height: 1; white-space: nowrap; background: var(--pw-grey-bg); color: var(--pw-grey-ink); }
+.pw-tag.is-green { background: var(--pw-green-bg); color: var(--pw-green-ink); }
+.pw-tag.is-amber { background: var(--pw-amber-bg); color: var(--pw-amber-ink); }
+.pw-tag.is-red { background: var(--pw-red-bg); color: var(--pw-red-ink); }
+
+/* Tables: small capital header row, thin row lines, bold totals row. */
+.pw-table { width: 100%; border-collapse: collapse; font-family: var(--pw-font); font-size: 13.5px; color: var(--pw-ink); }
+.pw-table th { text-align: left; padding: 10px 12px; font-family: var(--pw-font-mono); font-size: 10.5px; font-weight: 500;
+  letter-spacing: .1em; text-transform: uppercase; color: var(--pw-muted); border-bottom: 1px solid var(--pw-line); }
+.pw-table td { padding: 11px 12px; border-bottom: 1px solid var(--pw-line-2); vertical-align: top; }
+.pw-table tr.is-total td { font-weight: 700; border-top: 2px solid var(--pw-line); border-bottom: 0; }
+.pw-table .num { text-align: right; font-variant-numeric: tabular-nums; }
