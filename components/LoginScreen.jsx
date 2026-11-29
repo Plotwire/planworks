@@ -480,9 +480,9 @@ const CSS = `
 .login-root .check-badge{width:52px; height:52px; border-radius:14px; background:#ECF8FA; display:grid; place-items:center; margin-bottom:18px}
 .login-root .check-badge svg{width:28px; height:28px}
 @media (max-width:760px){.login-root .login-rail{display:none}}
-/* Dark mode (the app's light/dark setting, kept when signed out): the
-   shared colours above change by themselves; the tinted boxes and the teal
-   links get dark versions here. The navy brand panel is the same in both. */
+/* Dark mode (the light/dark setting, kept when signed out): the shared
+   colours above change by themselves; the tinted boxes and the teal links
+   get dark versions here. The navy brand panel is the same in both. */
 html.dark .login-root .note{background:rgba(63,183,201,.12); border-color:rgba(63,183,201,.35)}
 html.dark .login-root .err{background:#3A1E22; border-color:#7F2A2A; color:#F0A2A2}
 html.dark .login-root .unsent-note{background:#3A2A10; border-color:#B7791F; color:#F5C26B}
