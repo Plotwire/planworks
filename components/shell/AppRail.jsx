@@ -21,6 +21,10 @@ import { HelpMenu } from "./HelpMenu";
 //   initials    two letters for the round badge at the bottom
 //   actions     { key: fn } -- run fn instead of following the link, e.g. the
 //               dashboard scrolls to its own list for "All drawings"
+//   slim        the narrow rail (the drawing editor and Sketch: icons only,
+//               names on hover), so the canvas keeps its room
+//   onLeave     (href) -- every link goes through this instead, e.g. the
+//               drawing editor saves the drawing (or asks) before leaving
 const ITEMS = [
   {
     key: "dashboard", href: "/", name: "Dashboard", short: "Dashboard",
@@ -55,7 +59,7 @@ const BUSINESS = {
 
 // One rail button: a link, or (with an action) a button that runs it. No
 // browser tooltip (no title), so there's only the one behaviour.
-function RailItem({ item, current, action }) {
+function RailItem({ item, current, action, onLeave }) {
   const { key, href, name, short, icon, round } = item;
   const active = key === current;
   const inner = (
@@ -76,21 +80,32 @@ function RailItem({ item, current, action }) {
   }
   return (
     <Link href={href} prefetch={false} className={`navitem${active ? " active" : ""}`}
-          aria-label={name} aria-current={active ? "page" : undefined}>{inner}</Link>
+          aria-label={name} aria-current={active ? "page" : undefined} onClick={leaving(onLeave, href)}>{inner}</Link>
   );
 }
 
-export default function AppRail({ current, timesheets = false, initials = "", actions = {} }) {
+// A plain click on a link goes through onLeave (when there is one); a click
+// meant for a new tab or window is left alone.
+function leaving(onLeave, href) {
+  if (!onLeave) return undefined;
+  return (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    onLeave(href);
+  };
+}
+
+export default function AppRail({ current, timesheets = false, initials = "", actions = {}, slim = false, onLeave = null }) {
   const items = ITEMS.filter((it) => it.key !== "timesheets" || timesheets || current === "timesheets");
   return (
-    <aside className="pw-rail">
-      <Link href="/" prefetch={false} className="pw-rail-brand" aria-label="Plotwire dashboard">
+    <aside className={"pw-rail" + (slim ? " is-slim" : "")}>
+      <Link href="/" prefetch={false} className="pw-rail-brand" aria-label="Plotwire dashboard" onClick={leaving(onLeave, "/")}>
         <svg viewBox="0 0 24 24" fill="none"><path d="M13 2 4 13h6l-1 9 9-11h-6l1-9z" fill="#08313a"/></svg>
       </Link>
-      {items.map((it) => <RailItem key={it.key} item={it} current={current} action={actions[it.key]} />)}
+      {items.map((it) => <RailItem key={it.key} item={it} current={current} action={actions[it.key]} onLeave={onLeave} />)}
       <div className="pw-rail-spacer" />
       <HelpMenu />
-      <RailItem item={BUSINESS} current={current} action={actions.business} />
+      <RailItem item={BUSINESS} current={current} action={actions.business} onLeave={onLeave} />
       <div className="pw-rail-avatar" aria-hidden="true">{String(initials || "?").slice(0, 2).toUpperCase()}</div>
     </aside>
   );

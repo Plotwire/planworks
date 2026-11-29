@@ -52,22 +52,22 @@ export default function QuotePreview({ doc, output, onOutput, onClose, className
   const scale = boxW > GAP * 2 ? Math.min(1, (boxW - GAP * 2) / PAGE_W) : 0.5;
 
   return (
-    <section aria-label="Preview" className={`qp flex flex-col min-h-0 bg-slate-100 ${className}`}>
+    <section aria-label="Preview" className={`qp flex flex-col min-h-0 bg-pw-paper ${className}`}>
       <style>{`
         .qp-pages .boq-page { box-shadow: 0 1px 3px rgba(15,23,42,.14), 0 10px 28px rgba(15,23,42,.10); }
         .qp-pages .boq-page + .boq-page { margin-top: 22px; }
       `}</style>
-      <div className="flex items-center gap-2.5 px-4 h-12 bg-white border-b border-slate-200 shrink-0">
+      <div className="flex items-center gap-2.5 px-4 h-12 bg-pw-surface border-b border-pw-line shrink-0">
         <span className="text-[9px] uppercase tracking-wider text-[#22808F] font-semibold">Preview</span>
-        <div className="flex rounded-md ring-1 ring-slate-300 overflow-hidden" role="radiogroup" aria-label="Document to preview">
+        <div className="flex rounded-md ring-1 ring-pw-line overflow-hidden" role="radiogroup" aria-label="Document to preview">
           {OUTPUTS.map(([k, label]) => (
             <button key={k} type="button" role="radio" aria-checked={output === k} onClick={() => onOutput(k)}
-              className={`px-2.5 py-1.5 text-[11px] font-semibold ${output === k ? "bg-[var(--action)] text-[color:var(--action-ink)]" : "bg-white text-slate-600 hover:bg-slate-100"}`}>
+              className={`px-2.5 py-1.5 text-[11px] font-semibold ${output === k ? "bg-[var(--action)] text-[color:var(--action-ink)]" : "bg-pw-surface text-pw-ink-2 hover:bg-pw-paper"}`}>
               {label}
             </button>
           ))}
         </div>
-        <span className="ml-auto text-[11px] text-slate-500 tabular-nums whitespace-nowrap" data-qp-pages={count}>
+        <span className="ml-auto text-[11px] text-pw-muted tabular-nums whitespace-nowrap" data-qp-pages={count}>
           {count} {count === 1 ? "page" : "pages"}
         </span>
         <button type="button" onClick={onClose} aria-label="Close preview" title="Close preview"
@@ -85,7 +85,7 @@ export default function QuotePreview({ doc, output, onOutput, onClose, className
         </div>
       </div>
 
-      <p className="px-4 py-2 text-[11px] leading-snug text-slate-600 bg-white border-t border-slate-200 shrink-0">
+      <p className="px-4 py-2 text-[11px] leading-snug text-pw-ink-2 bg-pw-surface border-t border-pw-line shrink-0">
         Exactly what Download PDF makes. Changes on the quote show here straight away.
       </p>
     </section>
