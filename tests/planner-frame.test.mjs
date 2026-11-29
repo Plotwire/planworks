@@ -22,8 +22,9 @@ test("the planner page is in the frame with the rail; the lads' view-only link i
 test("full width, wider days, and the board fills the screen's height in the frame", () => {
   const src = planner();
   assert.doesNotMatch(src, /width: 1300/);
-  assert.match(src, /const NAMES_W = 200;/);
-  assert.match(src, /const rowMin = NAMES_W \+ cols\.reduce\(\(s, d\) => s \+ \(d >= 5 \? 120 : 180\), 0\);/);
+  assert.match(src, /const NAMES_W = 176;/);
+  // A whole week fits a 1280px laptop beside the rail: 176 + 5 x 148 + 2 x 100.
+  assert.match(src, /const rowMin = NAMES_W \+ cols\.reduce\(\(s, d\) => s \+ \(d >= 5 \? 100 : 148\), 0\);/);
   assert.match(src, /alignItems: "stretch", gap: 14/);
   assert.match(src, /maxHeight: framed \? "max\(360px, calc\(100vh - 340px\)\)" : "62vh"/);
 });
