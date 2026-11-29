@@ -324,3 +324,35 @@ html.dark .pw-card { box-shadow: 0 1px 2px rgba(0,0,0,.4); }
 @media (max-width: 720px) { .pw-help-menu { width: 230px; } }
 /* Small screens: a narrower rail (as the dashboard's always was). */
 @media (max-width: 720px) { .pw-rail { width: 60px; } }
+
+/* ============================================================================
+ * THE FRAME a signed-in section sits in (components/shell/AppFrame.jsx): the
+ * rail, the top bar (as on the dashboard and Timesheets) and the page, which
+ * scrolls. Pages fill the width; forms use .pw-page-narrow.
+ * ========================================================================== */
+.pw-frame { position: fixed; inset: 0; z-index: 1; display: flex; background: var(--pw-paper); color: var(--pw-ink);
+  font-family: var(--pw-font); -webkit-font-smoothing: antialiased; }
+.pw-frame-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pw-topbar { height: 62px; flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 30px; box-sizing: border-box;
+  background: rgba(255,255,255,.85); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid var(--pw-line); }
+html.dark .pw-topbar { background: rgba(14,20,27,.82); }
+.pw-wordmark { font-family: var(--pw-font-head); font-weight: 600; font-size: 17px; letter-spacing: -.01em; color: var(--pw-ink); }
+.pw-wordmark b { color: var(--teal-600); font-weight: 600; }
+.pw-crumb { font-size: 13.5px; color: var(--pw-muted); padding-left: 14px; border-left: 1px solid var(--pw-line); white-space: nowrap; }
+.pw-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.pw-account { display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 12px; border-radius: 11px; min-width: 0; }
+.pw-account-text { text-align: right; min-width: 0; }
+.pw-account .nm { font-size: 13px; font-weight: 500; line-height: 1.15; color: var(--pw-ink); }
+.pw-account .sub { font-size: 11px; color: var(--pw-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pw-account .pic { width: 32px; height: 32px; flex: none; border-radius: 50%; background: var(--pw-brand); color: #fff; display: grid; place-items: center;
+  font-weight: 600; font-size: 12px; font-family: var(--pw-font-head); }
+.pw-page { flex: 1; min-height: 0; overflow-y: auto; padding: 36px 40px 60px; box-sizing: border-box; }
+.pw-page-narrow { max-width: 760px; }
+@media (max-width: 720px) {
+  .pw-topbar { padding: 0 14px; gap: 10px; }
+  .pw-topbar-right { gap: 8px; }
+  .pw-account-text, .pw-crumb { display: none; }
+  .pw-account { padding: 0; }
+  .pw-page { padding: 18px 14px 40px; }
+}
