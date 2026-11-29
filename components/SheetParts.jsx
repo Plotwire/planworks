@@ -3029,6 +3029,10 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
   const [vatOn, setVatOn] = useState(savedPrefs?.vatOn !== false);
   // Family lines opened up (their prices for each version and their options).
   const [openRows, setOpenRows] = useState(() => new Set());
+  // The same sections as the quote (lib/quoteSections.js), each foldable;
+  // the ones with no lines yet start folded.
+  const [foldedPresets, setFoldedPresets] = useState(() => new Set(tpl.filter((sec) => !(sec.items || []).length).map((sec) => sec.key)));
+  const togglePresetSection = (key) => setFoldedPresets((f) => { const n = new Set(f); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const toggleRow = (id) => setOpenRows((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(false);
@@ -3156,11 +3160,22 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
       <p className="mt-2 text-[13px] leading-relaxed text-pw-ink-2">
         Lines with an <b>arrow</b> are one line per product (for example, every exit sign, whatever its arrow). Open one to set a price for each type, and for a type in another finish if you want.
       </p>
-      {tpl.map((sec, si) => (
-        <section key={sec.key || si} className="mt-5 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4">
-          <input value={sec.title} onChange={(e) => setTitle(si, e.target.value)} aria-label="Section name"
-            className="w-full text-[17px] font-bold font-pw-head text-pw-ink bg-transparent outline-none focus:bg-pw-teal-soft rounded-md px-1.5 py-1 mb-1"/>
-          <div className="overflow-x-auto">
+      {tpl.map((sec, si) => {
+        const shut = foldedPresets.has(sec.key);
+        return (
+        <section key={sec.key || si} data-section={sec.key} className={`${si === 0 ? "mt-5" : "mt-3"} bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-3`}>
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={() => togglePresetSection(sec.key)} aria-expanded={!shut} data-section-toggle
+              aria-label={shut ? `Open ${sec.title}` : `Fold ${sec.title}`}
+              className="w-9 h-9 shrink-0 grid place-items-center rounded-md text-[var(--teal-700)] dark:text-pw-teal hover:bg-pw-teal-soft">
+              <ChevronDown size={18} className={`transition-transform ${shut ? "-rotate-90" : ""}`} aria-hidden="true"/>
+            </button>
+            <input value={sec.title} onChange={(e) => setTitle(si, e.target.value)} aria-label="Section name"
+              className="flex-1 min-w-0 text-[17px] font-bold font-pw-head text-pw-ink bg-transparent outline-none focus:bg-pw-teal-soft rounded-md px-1.5 py-1"/>
+            {shut && <span className="shrink-0 text-[13px] text-pw-muted">{(sec.items || []).length ? `${sec.items.length} line${sec.items.length === 1 ? "" : "s"}` : "No lines yet"}</span>}
+          </div>
+          {!shut && (<>
+          <div className="overflow-x-auto mt-1">
             <table className="w-full min-w-[560px] border-collapse">
               <thead>
                 <tr className="text-left text-pw-muted uppercase tracking-wider text-[11px] border-b border-pw-line">
@@ -3233,8 +3248,10 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
             </table>
           </div>
           <button onClick={() => addItem(si)} className="mt-3 text-[13px] text-[var(--teal-700)] hover:text-[#08313a] dark:text-pw-teal dark:hover:text-white font-semibold flex items-center gap-1"><Plus size={16}/> Add item to {sec.title}</button>
+          </>)}
         </section>
-      ))}
+        );
+      })}
       <div className="mt-5 mb-4 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <label className="flex items-center gap-2 text-[14px] text-pw-ink-2 cursor-pointer select-none">
           <input type="checkbox" checked={vatOn} onChange={(e) => setVatOn(e.target.checked)} className="w-5 h-5 accent-[var(--action)]"/>
@@ -3297,6 +3314,11 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   const toggleLine = (id) => setOpenLines((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   // Switch to grouped quote: the preview shown before anything changes.
   const [switchView, setSwitchView] = useState(null);
+  // Grouped quotes are in sections (lib/quoteSections.js), each foldable. A
+  // section with nothing to fill in -- only lines counted from the drawing,
+  // none drawn -- isn't shown; one with nothing quoted yet starts folded.
+  const [folded, setFolded] = useState(() => foldedAtStart(boq));
+  const toggleSection = (key) => setFolded((f) => { const n = new Set(f); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
   // Persist edits to the project (saved with the project on Save).
   useEffect(() => { updateBoq?.(boq); /* eslint-disable-next-line */ }, [boq]);
@@ -3399,6 +3421,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   };
   const confirmSwitch = () => {
     if (!switchView) return;
+    setFolded(foldedAtStart(switchView.next));
     setBoq(switchView.next);
     setSwitchView(null);
   };
@@ -3645,19 +3668,41 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
             </div>
           )}
 
-          {/* Sections */}
-          {boq.sections.map((sec, si) => (
-            <div key={sec.key || si} className="mb-7">
+          {/* Sections. Grouped quotes: in order, each foldable, the ones with
+              nothing to fill in not shown (see foldedAtStart). */}
+          {boq.sections.map((sec, si) => {
+            if (grouped && !sectionShown(sec)) return null;
+            const shut = grouped && folded.has(sec.key);
+            return (
+            <div key={sec.key || si} className={grouped ? "mb-5" : "mb-7"} data-section={grouped ? sec.key : undefined}>
               <div className="flex items-center justify-between mb-2">
-                <input value={sec.title} onChange={(e) => setSectionTitle(si, e.target.value)}
-                  className="text-[14px] font-bold text-pw-ink bg-transparent outline-none focus:bg-pw-teal-soft rounded px-1"/>
+                <div className="flex items-center gap-1 min-w-0">
+                  {grouped && (
+                    <button type="button" onClick={() => toggleSection(sec.key)} aria-expanded={!shut} data-section-toggle
+                      aria-label={shut ? `Open ${sec.title}` : `Fold ${sec.title}`}
+                      className="w-7 h-7 shrink-0 grid place-items-center rounded-md text-[#22808F] dark:text-pw-teal hover:bg-pw-teal-soft">
+                      <ChevronDown size={15} className={`transition-transform ${shut ? "-rotate-90" : ""}`} aria-hidden="true"/>
+                    </button>
+                  )}
+                  <input value={sec.title} onChange={(e) => setSectionTitle(si, e.target.value)}
+                    className="min-w-0 text-[14px] font-bold text-pw-ink bg-transparent outline-none focus:bg-pw-teal-soft rounded px-1"/>
+                  {shut && <span className="shrink-0 text-[11px] text-pw-muted">{sec.items.length} line{sec.items.length === 1 ? "" : "s"}</span>}
+                </div>
                   <div className="text-right">
                     <div className="text-[8px] uppercase tracking-wider text-pw-muted">Subtotal</div>
                     <div className="text-[14px] font-bold text-[#22808F] dark:text-pw-teal tabular-nums">{gbp(subtotal(sec))}</div>
                   </div>
               </div>
+              {!shut && (<>
               {sec.subtitle && <div className="text-[10px] text-pw-muted -mt-1 mb-1.5 px-1">{sec.subtitle}</div>}
-              <table className="w-full border-collapse">
+              <table className={`w-full border-collapse${grouped ? " table-fixed min-w-[680px]" : ""}`}>
+                {/* Grouped quotes: the same column widths in every section, so they line up. */}
+                {grouped && (
+                  <colgroup>
+                    <col style={{ width: 24 }}/><col style={{ width: "28%" }}/><col/><col style={{ width: 56 }}/>
+                    <col style={{ width: 96 }}/><col style={{ width: 96 }}/><col style={{ width: 48 }}/><col style={{ width: 24 }}/>
+                  </colgroup>
+                )}
                 <thead>
                   <tr className="text-left text-pw-muted uppercase tracking-wider text-[8.5px] border-b border-pw-line">
                     <th className="py-1.5 w-6">#</th>
@@ -3701,8 +3746,23 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
               <button onClick={() => addItem(si)} className="mt-2 text-[11px] text-[#22808F] dark:text-pw-teal hover:text-[#08313a] font-medium flex items-center gap-1">
                 <Plus size={13}/> Add item to {sec.title}
               </button>
+              </>)}
             </div>
-          ))}
+            );
+          })}
+
+          {/* Grouped quotes: a line can still go in a section that isn't shown. */}
+          {grouped && !readOnly && boq.sections.some((sec) => !sectionShown(sec)) && (
+            <div className="mb-6 flex flex-wrap items-center gap-2 text-[11px] text-pw-muted" data-add-to-section>
+              <Plus size={13} className="text-[#22808F] dark:text-pw-teal"/> Add a line to
+              <select value="" onChange={(e) => { const si = boq.sections.findIndex((x) => x.key === e.target.value); if (si >= 0) { addItem(si); setFolded((f) => { const n = new Set(f); n.delete(e.target.value); return n; }); } }}
+                aria-label="Add a line to another section"
+                className="h-7 rounded-md bg-pw-surface ring-1 ring-pw-line px-1.5 text-[12px] text-pw-ink outline-none focus:ring-2 focus:ring-[#3FB7C9]/50">
+                <option value="" disabled>another section&hellip;</option>
+                {boq.sections.filter((x) => !sectionShown(x)).map((x) => <option key={x.key} value={x.key}>{x.title}</option>)}
+              </select>
+            </div>
+          )}
 
           {/* Try mode: quantities only. Prices, totals, quotes and downloads
               unlock with a subscription. */}
@@ -3746,7 +3806,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           {/* Totals */}
           <div className="rounded-xl ring-1 ring-pw-line bg-pw-paper px-5 py-4 mt-2">
             <div className="text-[9px] uppercase tracking-wider text-pw-muted font-semibold mb-2">Totals</div>
-            {boq.sections.map((sec, i) => (
+            {boq.sections.filter((sec) => !grouped || sectionQuoted(sec)).map((sec, i) => (
               <div key={i} className="flex justify-between border-b border-pw-line-2 py-1.5 text-[12px]">
                 <span className="text-pw-ink-2">{sec.title}</span>
                 <span className="tabular-nums font-medium">{gbp(subtotal(sec))}</span>
@@ -3891,6 +3951,15 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
     </div>
   );
 }
+
+// Grouped quotes' sections on screen: shown when there's something in them
+// to fill in or quoted -- a section of only lines counted from the drawing,
+// none drawn, isn't (the client quote and materials list leave off empty
+// sections too); folded at first when nothing in it is quoted yet.
+const lineQuoted = (it) => hasQty(it) || boqLineTotal(it) !== 0;
+const sectionQuoted = (sec) => sec.items.some(lineQuoted);
+const sectionShown = (sec) => sec.items.some((it) => lineQuoted(it) || !isDrawingLinked(it, true));
+const foldedAtStart = (boq) => new Set(isGrouped(boq) ? boq.sections.filter((sec) => !sectionQuoted(sec)).map((sec) => sec.key) : []);
 
 // Switch to grouped quote: before anything changes, the grouped version of
 // this quote (the same pages Download PDF would make), the totals before and

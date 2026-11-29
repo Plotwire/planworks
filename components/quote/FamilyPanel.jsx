@@ -100,7 +100,7 @@ function QuoteRows({ line, def, counts, onChange }) {
               {def.finish && <th className={th}>Finish</th>}
               <th className={`${th} text-right`}>Price each</th>
               <th className={`${th} text-right w-20`}>Total</th>
-              <th className="w-16"></th>
+              <th className="w-8"></th>
             </tr>
           </thead>
           <tbody>
@@ -114,6 +114,8 @@ function QuoteRows({ line, def, counts, onChange }) {
                         ? <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(line.typed || {})[r.t]} onChange={(v) => onChange({ typed: { ...(line.typed || {}), [r.t]: v } })} label={`How many ${r.label}`} /></span>
                         : <span className="tabular-nums text-pw-ink">&times;{r.count}</span>}
                       {r.type.sub && r.subs.length > 0 && <span className="text-pw-muted text-[11px]">({r.subs.join(", ")})</span>}
+                      {/* Split sits by the type it splits (by the price, it read like splitting the price). */}
+                      {def.finish && <button type="button" onClick={() => split(r.t)} className={`${link} ml-1`} data-split title={`Share the ${r.count} across finishes`}>Split</button>}
                     </span>
                   ) : <span className="pl-3 text-pw-muted" aria-hidden="true">&#8627;</span>}
                 </td>
@@ -141,7 +143,6 @@ function QuoteRows({ line, def, counts, onChange }) {
                 </td>
                 <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink align-middle">{gbp(p.qty * p.rate)}</td>
                 <td className="py-1 text-right align-middle whitespace-nowrap">
-                  {i === 0 && def.finish && <button type="button" onClick={() => split(r.t)} className={link} title="Share this row across finishes">Split</button>}
                   {i > 0 && <IconX onClick={() => dropPart(r.t, i)} label={`Remove ${p.finishName}`} />}
                   {i === 0 && r.added && <IconX onClick={() => removeAdded(r.t)} label={`Remove ${r.label}`} />}
                 </td>
@@ -183,12 +184,26 @@ function BoxTypePick({ g, d, m, onPick, label }) {
   );
 }
 
+// A back box row: its size (gang and depth), its count (the drawing's unless
+// typed), and Split beside them, to share the count across materials ("2G
+// 35mm x13": 9 metal, 4 dry-lining), each material with its own price.
 function QuoteBoxes({ line, counts, onChange }) {
   const rows = backBoxRows(line, counts);
   const edits = line.boxEdits || {};
-  const editAuto = (id, patch) => onChange({ boxEdits: { ...edits, [id]: { ...(edits[id] || {}), ...patch } } });
   const extra = line.boxExtra || [];
-  const editExtra = (id, patch) => onChange({ boxExtra: extra.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const rawOf = (r) => (r.auto ? edits[r.id] : extra.find((x) => x.id === r.id)) || {};
+  const editRow = (r, patch) => (r.auto
+    ? onChange({ boxEdits: { ...edits, [r.id]: { ...(edits[r.id] || {}), ...patch } } })
+    : onChange({ boxExtra: extra.map((x) => (x.id === r.id ? { ...x, ...patch } : x)) }));
+  const splitOf = (r) => (Array.isArray(rawOf(r).parts) ? rawOf(r).parts : []);
+  const split = (r) => {
+    const used = new Set(r.parts.map((p) => p.m));
+    const next = BOX_MATERIALS.find((m) => !used.has(m.key)) || BOX_MATERIALS[1];
+    editRow(r, { parts: [...splitOf(r), { m: next.key, qty: "1" }] });
+  };
+  // Part 0 is the row's own material; the rest are its split.
+  const editPart = (r, i, patch) => (i === 0 ? editRow(r, patch) : editRow(r, { parts: splitOf(r).map((p, k) => (k === i - 1 ? { ...p, ...patch } : p)) }));
+  const dropPart = (r, i) => editRow(r, { parts: splitOf(r).filter((_, k) => k !== i - 1) });
   const addRow = () => onChange({ boxExtra: [...extra, { id: `x${Date.now().toString(36)}`, g: 1, d: "35", m: DEFAULT_MATERIAL, qty: "1" }] });
   return (
     <div>
@@ -199,32 +214,51 @@ function QuoteBoxes({ line, counts, onChange }) {
           <thead>
             <tr>
               <th className={th}>Box</th>
-              <th className={`${th} text-right`}>Qty</th>
+              <th className={th}>Material</th>
               <th className={`${th} text-right`}>Price each</th>
               <th className={`${th} text-right w-20`}>Total</th>
               <th className="w-8"></th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.id} className="border-t border-pw-line-2" data-box-row={r.key}>
-                <td className="py-1 pr-2">
-                  <BoxTypePick g={r.g} d={r.d} m={r.m} label={r.label} onPick={(patch) => (r.auto ? editAuto(r.id, patch) : editExtra(r.id, patch))} />
+            {rows.map((r) => r.parts.map((p, i) => (
+              <tr key={`${r.id}-${i}`} className={i === 0 ? "border-t border-pw-line-2" : ""} data-box-row={p.key}>
+                <td className="py-1 pr-2 align-middle">
+                  {i === 0 ? (
+                    <span className="inline-flex flex-wrap items-center gap-1">
+                      <select value={r.g} onChange={(e) => editRow(r, { g: Number(e.target.value) })} aria-label={`${r.size}: gang`} className={sel}>
+                        {BOX_GANGS.map((x) => <option key={x} value={x}>{x}G</option>)}
+                      </select>
+                      <select value={r.d} onChange={(e) => editRow(r, { d: e.target.value })} aria-label={`${r.size}: depth`} className={sel}>
+                        {BOX_DEPTHS.map((x) => <option key={x} value={x}>{x}mm</option>)}
+                      </select>
+                      <span className="inline-flex items-center gap-1 text-pw-muted">&times;
+                        <CountBox value={rawOf(r).qty} onChange={(v) => editRow(r, { qty: v })} placeholder={r.auto ? String(r.drawn) : ""} label={`How many ${r.size}`} />
+                      </span>
+                      <button type="button" onClick={() => split(r)} className={`${link} ml-1`} data-split title={`Share the ${r.qty} across materials`}>Split</button>
+                    </span>
+                  ) : <span className="pl-3 text-pw-muted" aria-hidden="true">&#8627;</span>}
                 </td>
-                <td className="py-1 pr-2 text-right">
-                  {r.auto
-                    ? <CountBox value={(edits[r.id] || {}).qty} onChange={(v) => editAuto(r.id, { qty: v })} placeholder={String(r.drawn)} label={`How many ${r.label}`} />
-                    : <CountBox value={(extra.find((x) => x.id === r.id) || {}).qty} onChange={(v) => editExtra(r.id, { qty: v })} label={`How many ${r.label}`} />}
+                <td className="py-1 pr-2 align-middle">
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <select value={p.m} onChange={(e) => editPart(r, i, { m: e.target.value })} aria-label={`${r.size}: material`} className={sel}>
+                      {BOX_MATERIALS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+                    </select>
+                    {r.parts.length > 1 && (i === 0
+                      ? <span className="text-pw-muted tabular-nums" title={`The rest of the ${r.qty}`}>&times;{p.qty}</span>
+                      : <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(splitOf(r)[i - 1] || {}).qty} onChange={(v) => editPart(r, i, { qty: v })} label={`How many ${p.label}`} /></span>)}
+                  </span>
                 </td>
-                <td className="py-1 pr-2 text-right">
-                  <PriceBox value={(line.prices || {})[r.key] ?? ""} onChange={(v) => onChange({ prices: { ...(line.prices || {}), [r.key]: v } })} label={`Price each for ${r.label}`} />
+                <td className="py-1 pr-2 text-right align-middle">
+                  <PriceBox value={(line.prices || {})[p.key] ?? ""} onChange={(v) => onChange({ prices: { ...(line.prices || {}), [p.key]: v } })} label={`Price each for ${p.label}`} />
                 </td>
-                <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink">{gbp(r.qty * r.rate)}</td>
-                <td className="py-1 text-right">
-                  {!r.auto && <IconX onClick={() => onChange({ boxExtra: extra.filter((x) => x.id !== r.id) })} label={`Remove ${r.label}`} />}
+                <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink align-middle">{gbp(p.qty * p.rate)}</td>
+                <td className="py-1 text-right align-middle">
+                  {i > 0 && <IconX onClick={() => dropPart(r, i)} label={`Remove ${p.label}`} />}
+                  {i === 0 && !r.auto && <IconX onClick={() => onChange({ boxExtra: extra.filter((x) => x.id !== r.id) })} label={`Remove ${r.size}`} />}
                 </td>
               </tr>
-            ))}
+            )))}
           </tbody>
         </table>
       )}
