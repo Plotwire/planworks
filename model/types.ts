@@ -51,11 +51,17 @@ export interface Annotation {
   anchorY: number;
   text: string;
   /** A callout (lib/callouts.js): x, y are its box's top-left, w and h its
-   *  size, colour "black" | "teal" | "red". A plain note has no kind. */
-  kind?: 'callout';
+   *  size, colour "black" | "teal" | "red". A zone (lib/zones.js): points are
+   *  its corners, name its label, colour a ZONE_COLOURS key, opacity its
+   *  fill's, legend whether the legend lists it. A plain note has no kind. */
+  kind?: 'callout' | 'zone';
   w?: number;
   h?: number;
-  colour?: 'black' | 'teal' | 'red';
+  colour?: string;
+  points?: { x: number; y: number }[];
+  name?: string;
+  opacity?: number;
+  legend?: boolean;
 }
 
 /**
@@ -121,7 +127,7 @@ export interface Project {
   activeSheetId: ID;
 }
 
-export type Tool = 'select' | 'pan' | 'wire' | 'duct' | 'note' | 'wall' | 'stamp' | 'callout';
+export type Tool = 'select' | 'pan' | 'wire' | 'duct' | 'note' | 'wall' | 'stamp' | 'callout' | 'zone';
 
 /** What's currently selected (runtime UI state, never persisted). */
 export type Selection =

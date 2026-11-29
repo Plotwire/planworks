@@ -5,8 +5,9 @@ import {
   Upload, Trash2, Save, FolderOpen, Download, Undo2, Redo2,
   MousePointer2, Cable, RotateCw, ZoomIn, ZoomOut, Maximize2,
   Palette, Ruler, Hand, Sparkles, Type, Printer, Settings,
-  ChevronRight, X, FileText, Eye, EyeOff, Layers, FlipHorizontal2, Check, AirVent, MessageSquareDashed,
+  ChevronRight, X, FileText, Eye, EyeOff, Layers, FlipHorizontal2, Check, AirVent, MessageSquareDashed, Pentagon,
 } from "lucide-react";
+import { isZone, zonePoints, zoneCorners, newZone, nextZoneColour, nextZoneName, moveZone, moveZoneCorner, addZoneCorner, removeZoneCorner, zoneSideMiddles, setZoneName, setZoneColour, setZoneOpacity, setZoneLegend, ZONE_COLOURS, ZONE } from "@/lib/zones";
 import { isCallout, newCallout, moveCalloutBox, moveCalloutTip, resizeCallout, setCalloutText, setCalloutColour, CALLOUT_COLOURS, DEFAULT_CALLOUT_COLOUR, CALLOUT } from "@/lib/callouts";
 import { snapLine, lineOk, mirrorCopies, inBox } from "@/lib/planMirror";
 import { listProjects, getProjectData, getProjectRecord, deleteProjectRow, unreferencedPlanPaths } from "@/lib/db";
@@ -446,6 +447,8 @@ const SHORTCUTS = [
     ["Take the last point off it", ["backspace"]],
     ["Note tool", ["n"]],
     ["Callout tool: click the spot, then where the box goes, and type", ["c"]],
+    ["Zone tool: click round the corners of an area, double-click to close it", ["z"]],
+    ["Close the zone being drawn", ["enter"]],
     ["Stop: back to Select, clear the selection", ["esc"]],
   ] },
   { title: "Edit", items: [
@@ -669,6 +672,24 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const calloutInputRef = useRef(null);
   useEffect(() => { if (tool !== "callout") { setCalloutTip(null); setCalloutCursor(null); } }, [tool]);
   useEffect(() => { setCalloutTip(null); setCalloutCursor(null); }, [project.activeSheetId]);
+  // Zones (lib/zones.js). The Zone tool takes a tap for each corner; the
+  // first corner again, the last one again (a double-click), Enter or Done
+  // closes the shape, Esc drops it. The new zone is selected, its name ready
+  // to type over, and the tool goes back to Select. zoneDraft: { points,
+  // cursor } while one is drawn. activeCorner: the corner of the selected zone
+  // last tapped (Remove corner, Delete).
+  const zoneDraftRef = useRef(null);       // { points }
+  const [zoneDraft, setZoneDraft] = useState(null);
+  const [zoneGuide, setZoneGuide] = useState(null); // a side kept horizontal, vertical or 45°: { a, b, dir }
+  const [activeCorner, setActiveCorner] = useState(null);
+  const zoneDragRef = useRef(null);        // { id, mode: "move" | "corner" | "side", i, start, cx, cy, orig, pointerId, moved }
+  const zoneTapRef = useRef(null);         // a press on a zone not yet selected: a tap picks it, a drag pans
+  const freshZoneRef = useRef(null);       // the zone just drawn: its first name needs no undo step of its own
+  const zoneEditSnapRef = useRef(null);    // "id:name" / "id:opacity": that change already has its undo step
+  const zoneNameInputRef = useRef(null);
+  const cancelZoneDraft = () => { zoneDraftRef.current = null; setZoneDraft(null); setZoneGuide(null); };
+  useEffect(() => { if (tool !== "zone") cancelZoneDraft(); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { cancelZoneDraft(); setActiveCorner(null); }, [project.activeSheetId]); // eslint-disable-line react-hooks/exhaustive-deps
   const lineDraftRef = useRef(null);                 // { nodes: [{ id } | { x, y }], type }
   const [lineDraft, setLineDraft] = useState(null);  // the same, plus cursor, to draw it
   const drawingLine = tool === "wire" || tool === "duct";
@@ -1683,7 +1704,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // ---------- Symbol interactions ----------
   const onItemMouseDown = (e, item) => {
     if (tool === "pan" || spacePressed) return;
-    if (tool === "callout") return; // a tap for the callout, on this symbol (onViewportMouseUp)
+    if (tool === "callout" || tool === "zone") return; // a tap for the callout or zone, on this symbol (onViewportMouseUp)
     e.stopPropagation();
     if (drawingLine) { // a point on this symbol (a duct's end with Shift: kept square instead)
       addLinePoint(e.shiftKey && lineDraftRef.current?.type === "duct" ? lineTapNode(clientToDrawing(e.clientX, e.clientY), true) : { id: item.id });
@@ -1709,7 +1730,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // Kept deliberately separate from the electrical handlers above. Furniture
   // is never wireable and never touches the placed/wires/annotation arrays.
   const onFurnitureMouseDown = (e, item) => {
-    if (tool === "pan" || spacePressed || tool === "wire" || tool === "callout") return;
+    if (tool === "pan" || spacePressed || tool === "wire" || tool === "callout" || tool === "zone") return;
     e.stopPropagation();
     setSelectedFurnId(item.id);
     setSelectedId(null);
@@ -1834,7 +1855,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
   // ---------- Annotation interactions ----------
   const onAnnotationBodyMouseDown = (e, anno) => {
-    if (tool === "pan" || spacePressed || tool === "callout") return;
+    if (tool === "pan" || spacePressed || tool === "callout" || tool === "zone") return;
     e.stopPropagation();
     setSelectedAnnoId(anno.id);
     setSelectedId(null);
@@ -1845,7 +1866,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     try { viewportRef.current?.setPointerCapture?.(e.pointerId); } catch {}
   };
   const onAnnotationAnchorMouseDown = (e, anno) => {
-    if (tool === "pan" || spacePressed || tool === "callout") return;
+    if (tool === "pan" || spacePressed || tool === "callout" || tool === "zone") return;
     e.stopPropagation();
     setSelectedAnnoId(anno.id);
     setSelectedId(null);
@@ -1946,6 +1967,118 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     }
   }, [selectedAnnoId]);
 
+  // ---------- Zones (lib/zones.js) ----------
+  // Where a zone's corner goes for the pointer at `at`, the corner before it
+  // being at `from`: kept horizontal, vertical or 45° from it when it's within
+  // a few degrees of one, or always with Shift (as a duct's end,
+  // lib/lineTypes.js squareSnap); otherwise on the grid. -> { p, guide }.
+  const zonePointAt = (at, from, force) => {
+    const raw = { x: Math.max(0, Math.min(DRAW.w, at.x)), y: Math.max(0, Math.min(DRAW.h, at.y)) };
+    const s = from ? squareSnap(from, raw, force, snap) : null;
+    if (s) return { p: { x: s.x, y: s.y }, guide: { a: from, b: { x: s.x, y: s.y }, dir: s.dir } };
+    return { p: { x: snap(raw.x), y: snap(raw.y) }, guide: null };
+  };
+  // One zone on this floor changed by fn (as it is now).
+  const changeZone = (id, fn) => {
+    setProject(p => ({ ...p, sheets: p.sheets.map(s => (s.id === p.activeSheetId
+      ? { ...s, annotations: (s.annotations || []).map(a => (a.id === id && isZone(a) ? fn(a) : a)) }
+      : s)) }));
+  };
+  // The shape drawn so far, closed into a zone: selected, its name ready to
+  // type over, and back to Select. false when it isn't an area yet.
+  const closeZoneDraft = () => {
+    const d = zoneDraftRef.current;
+    const corners = zoneCorners(d ? d.points : []);
+    if (!corners || readOnly) return false;
+    const z = newZone({
+      id: "z_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+      // Colours differ on this floor; zones are numbered across the building.
+      points: corners, colour: nextZoneColour(annotations), name: nextZoneName(project.sheets.flatMap(s => s.annotations || [])),
+    });
+    cancelZoneDraft();
+    snapshot();
+    setProject(p => ({ ...p, sheets: p.sheets.map(s => (s.id === p.activeSheetId ? { ...s, annotations: [...(s.annotations || []), z] } : s)) }));
+    freshZoneRef.current = z.id;
+    zoneEditSnapRef.current = `${z.id}:name`; // drawing it and naming it are one undo step
+    setSelectedId(null); setSelectedFurnId(null); setSelectedWallId(null); setSelectedWireId(null);
+    setSelectedAnnoId(z.id);
+    setActiveCorner(null);
+    setTool("select");
+    return true;
+  };
+  // A tap with the Zone tool: the next corner. The first corner again (with
+  // three or more), or the last one again (a double-click), closes the shape.
+  const zoneTap = (at, shift) => {
+    if (readOnly || openStateRef.current !== "ready") return;
+    if (at.x < 0 || at.y < 0 || at.x > DRAW.w || at.y > DRAW.h) return; // off the drawing area
+    const pts = zoneDraftRef.current ? zoneDraftRef.current.points : [];
+    const slop = (TOUCH ? TAP_SLOP_TOUCH : TAP_SLOP) / (zoom || 1);
+    const first = pts[0], last = pts[pts.length - 1];
+    if (pts.length >= 3 && Math.hypot(at.x - first.x, at.y - first.y) <= slop * 1.5) { closeZoneDraft(); return; }
+    if (last && Math.hypot(at.x - last.x, at.y - last.y) <= slop) { closeZoneDraft(); return; }
+    const { p } = zonePointAt(at, last, shift);
+    const next = { points: [...pts, p] };
+    zoneDraftRef.current = next;
+    setZoneDraft(d => ({ ...next, cursor: d ? d.cursor : null }));
+    setZoneGuide(null);
+  };
+  // A press, with the Select tool, inside the selected zone: the whole zone
+  // moves with the drag. (A press inside one not selected is a tap to pick
+  // it, or a pan: onViewportMouseDown.)
+  const onZoneFillDown = (e, z) => {
+    if (tool !== "select" || spacePressed || pinchActiveRef.current || readOnly) return;
+    if (selectedAnnoId !== z.id || (e.button != null && e.button !== 0)) return;
+    e.stopPropagation();
+    zoneDragRef.current = { id: z.id, mode: "move", start: clientToDrawing(e.clientX, e.clientY), cx: e.clientX, cy: e.clientY, orig: z, pointerId: e.pointerId, moved: false };
+    setActiveCorner(null);
+    try { viewportRef.current?.setPointerCapture?.(e.pointerId); } catch {}
+  };
+  // A press on a selected zone's corner ("corner") or the + on a side
+  // ("side"). A drag moves the corner (pulling a new one out of a side); a tap
+  // chooses the corner, or adds one in the middle of the side.
+  const onZoneHandleDown = (e, z, mode, i) => {
+    if (tool !== "select" || spacePressed || pinchActiveRef.current || readOnly) return;
+    if (e.button != null && e.button !== 0) return;
+    e.stopPropagation();
+    zoneDragRef.current = { id: z.id, mode, i, start: clientToDrawing(e.clientX, e.clientY), cx: e.clientX, cy: e.clientY, orig: z, pointerId: e.pointerId, moved: false };
+    try { viewportRef.current?.setPointerCapture?.(e.pointerId); } catch {}
+  };
+  // The selected zone's name, colour, shading and legend (the zone bar, the
+  // inspector). Typing a name, or sliding the shading, is one undo step for
+  // each time the zone is picked; a colour or legend change is one each.
+  const zoneEdit = (kind, fn, once) => {
+    const id = selectedAnnoId;
+    const z = id && annotations.find(a => a.id === id);
+    if (!z || !isZone(z) || readOnly) return;
+    if (!once || zoneEditSnapRef.current !== `${id}:${kind}`) { snapshot(); if (once) zoneEditSnapRef.current = `${id}:${kind}`; }
+    changeZone(id, fn);
+  };
+  const onZoneName = (name) => zoneEdit("name", z => setZoneName(z, name), true);
+  const onZoneColour = (key) => zoneEdit("colour", z => setZoneColour(z, key), false);
+  const onZoneOpacity = (v) => zoneEdit("opacity", z => setZoneOpacity(z, v), true);
+  const onZoneLegend = (on) => zoneEdit("legend", z => setZoneLegend(z, on), false);
+  const removeActiveCorner = () => {
+    const z = selectedAnnoId && annotations.find(a => a.id === selectedAnnoId);
+    if (!z || !isZone(z) || readOnly || activeCorner == null || zonePoints(z).length <= 3) return;
+    snapshot();
+    changeZone(z.id, x => removeZoneCorner(x, activeCorner));
+    setActiveCorner(null);
+  };
+  // Another zone (or nothing) picked: no corner chosen, and the zone just
+  // drawn is no longer new.
+  useEffect(() => {
+    setActiveCorner(null);
+    if (freshZoneRef.current && freshZoneRef.current !== selectedAnnoId) freshZoneRef.current = null;
+    if (zoneEditSnapRef.current && !zoneEditSnapRef.current.startsWith(`${selectedAnnoId}:`)) zoneEditSnapRef.current = null;
+  }, [selectedAnnoId]);
+  // The zone bar's name box takes the typing as soon as a zone is drawn,
+  // with "Zone 2" picked out so typing replaces it.
+  useLayoutEffect(() => {
+    if (freshZoneRef.current && freshZoneRef.current === selectedAnnoId && zoneNameInputRef.current) {
+      try { zoneNameInputRef.current.focus({ preventScroll: true }); zoneNameInputRef.current.select(); } catch {}
+    }
+  }, [selectedAnnoId]);
+
   // ---------- Viewport mouse handling ----------
   const onViewportMouseDown = (e) => {
     if (pinchActiveRef.current) return;   // a pinch is underway
@@ -1986,7 +2119,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       // (onViewportMouseUp places a symbol, or a point of the run) unless it
       // clearly moves (onViewportMouseMove), and only then does it pan. The
       // drawing doesn't move under a quick or wobbly click.
-      const tapping = (tool === "stamp" || tool === "callout" || drawingLine) && !explicitPan && e.button === 0 && !!e.target.closest?.("[data-drawing-bg]");
+      const tapping = (tool === "stamp" || tool === "callout" || tool === "zone" || drawingLine) && !explicitPan && e.button === 0 && !!e.target.closest?.("[data-drawing-bg]");
+      // A press on a zone not yet selected (Select tool): a tap there picks
+      // it (onViewportMouseUp), a drag pans as anywhere else.
+      const zoneHit = tool === "select" && !explicitPan && e.button === 0 && !readOnly ? e.target.closest?.("[data-zone-id]") : null;
+      zoneTapRef.current = zoneHit ? { id: zoneHit.getAttribute("data-zone-id"), x: e.clientX, y: e.clientY, pointerId: e.pointerId, touch: e.pointerType !== "mouse" } : null;
       tapRef.current = tapping ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: clientToDrawing(e.clientX, e.clientY), touch: e.pointerType !== "mouse" } : null;
       if (!tapping) setIsPanning(true);
       if (e.button === 0 && onPannableBg) {
@@ -2053,6 +2190,39 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         if (freshCalloutRef.current && freshCalloutRef.current.id === c.id) freshCalloutRef.current.clean = false;
       }
       updateProject({ annotations: annotations.map(a => (a.id === c.id ? next : a)) });
+      return;
+    }
+    // A zone being drawn, with a mouse: its next side follows the pointer.
+    if (tool === "zone" && zoneDraftRef.current && e.pointerType === "mouse") {
+      const pts = zoneDraftRef.current.points;
+      const { p, guide } = zonePointAt(clientToDrawing(e.clientX, e.clientY), pts[pts.length - 1], e.shiftKey);
+      setZoneDraft(d => (d ? { ...d, cursor: p } : d));
+      setZoneGuide(guide);
+    }
+    // The selected zone, one of its corners, or a new corner pulled out of a
+    // side, being dragged (onZoneFillDown, onZoneHandleDown). Hand wobble is
+    // still a tap. One undo step for the whole drag.
+    const zDrag = zoneDragRef.current;
+    if (zDrag && e.pointerId === zDrag.pointerId) {
+      if (!zDrag.moved && Math.hypot(e.clientX - zDrag.cx, e.clientY - zDrag.cy) <= (e.pointerType === "mouse" ? TAP_SLOP : TAP_SLOP_TOUCH)) return;
+      let z = annotations.find(a => a.id === zDrag.id);
+      if (!z || !isZone(z)) return;
+      const p = clientToDrawing(e.clientX, e.clientY);
+      if (!zDrag.moved) {
+        snapshot(); zDrag.moved = true;
+        if (zDrag.mode === "side") { z = addZoneCorner(z, zDrag.i, p, DRAW); zDrag.mode = "corner"; zDrag.i += 1; }
+      }
+      let next;
+      if (zDrag.mode === "move") next = moveZone(zDrag.orig, p.x - zDrag.start.x, p.y - zDrag.start.y, DRAW);
+      else {
+        const pts = zonePoints(z);
+        const { p: q, guide } = zonePointAt(p, pts[(zDrag.i - 1 + pts.length) % pts.length], e.shiftKey);
+        next = moveZoneCorner(z, zDrag.i, q, DRAW);
+        setZoneGuide(guide);
+        setActiveCorner(zDrag.i);
+      }
+      const id = z.id;
+      updateProject({ annotations: annotations.map(a => (a.id === id ? next : a)) });
       return;
     }
     // A selected duct's end being dragged (onLineEndDown): it goes where a
@@ -2198,10 +2368,33 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= (tap.touch ? TAP_SLOP_TOUCH : TAP_SLOP)) {
       if (tool === "stamp") stampAt(tap.at);
       else if (tool === "callout") calloutTap(tap.at);
+      else if (tool === "zone") zoneTap(tap.at, e.shiftKey);
       else if (drawingLine) addLinePoint(lineTapNode(tap.at, e.shiftKey));
     }
     if (endDragRef.current) { endDragRef.current = null; setEndGuide(null); }
     if (calloutDragRef.current && (!e || e.pointerId == null || e.pointerId === calloutDragRef.current.pointerId)) calloutDragRef.current = null;
+    // A zone handle let go: after a drag, done; after a tap, a corner is
+    // chosen (or unchosen), or a + adds a corner in the middle of its side.
+    const zDrag = zoneDragRef.current;
+    if (zDrag && (!e || e.pointerId == null || e.pointerId === zDrag.pointerId)) {
+      zoneDragRef.current = null; setZoneGuide(null);
+      if (!zDrag.moved && e && e.type !== "pointercancel" && !pinchActiveRef.current) {
+        if (zDrag.mode === "corner") setActiveCorner(c => (c === zDrag.i ? null : zDrag.i));
+        else if (zDrag.mode === "side") {
+          const z = annotations.find(a => a.id === zDrag.id);
+          const m = z && zoneSideMiddles(z).find(s => s.i === zDrag.i);
+          if (m) { snapshot(); changeZone(z.id, x => addZoneCorner(x, zDrag.i, m, DRAW)); setActiveCorner(zDrag.i + 1); }
+        }
+      }
+    }
+    // A tap on a zone not yet selected (Select tool): it's picked.
+    const zt = zoneTapRef.current;
+    zoneTapRef.current = null;
+    if (zt && e && e.type !== "pointercancel" && e.pointerId === zt.pointerId && !pinchActiveRef.current
+        && Math.hypot(e.clientX - zt.x, e.clientY - zt.y) <= (zt.touch ? TAP_SLOP_TOUCH : TAP_SLOP)) {
+      setSelectedId(null); setSelectedFurnId(null); setSelectedWallId(null); setSelectedWireId(null); setWireStart(null);
+      setSelectedAnnoId(zt.id);
+    }
     if (pickBox) {
       const hits = inBox(placed, pickBox).map(p => p.id);
       setPicked(ids => [...new Set([...ids, ...hits])]);
@@ -2425,6 +2618,17 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       if (wallDraft && e.key === "Escape") { e.preventDefault(); cancelWall(); return; }
       // Esc drops the line being drawn. For Duct it also switches Duct off
       // (one press of Esc); Wire stays on, and a second Esc leaves it.
+      // A zone being drawn: Esc drops it (and Zone), Enter closes it,
+      // Backspace takes its last corner off.
+      if (zoneDraftRef.current && e.key === "Escape") { e.preventDefault(); cancelZoneDraft(); setTool("select"); return; }
+      if (zoneDraftRef.current && e.key === "Enter") { e.preventDefault(); closeZoneDraft(); return; }
+      if (zoneDraftRef.current && e.key === "Backspace") {
+        e.preventDefault();
+        const pts = zoneDraftRef.current.points.slice(0, -1);
+        zoneDraftRef.current = pts.length ? { points: pts } : null;
+        setZoneDraft(d => (pts.length && d ? { ...d, points: pts } : null));
+        return;
+      }
       if (lineDraftRef.current && e.key === "Escape") { e.preventDefault(); cancelLine(); if (tool === "duct") setTool("select"); return; }
       if (lineDraftRef.current && e.key === "Enter") { e.preventDefault(); finishLine(); return; }
       if (lineDraftRef.current && e.key === "Backspace") {
@@ -2439,6 +2643,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       if (mirror && e.key === "Enter") { e.preventDefault(); placeMirrorCopies(); return; }
       if ((e.metaKey || e.ctrlKey) && (e.key || "").toLowerCase() === "a" && !readOnly) { e.preventDefault(); pickAllOnFloor(); return; }
       if ((e.key === "Delete" || e.key === "Backspace") && pickedItems.length && !readOnly) { e.preventDefault(); deletePicked(); return; }
+      // A selected zone with a corner chosen: Delete takes out that corner.
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedZone && activeCorner != null && zonePoints(selectedZone).length > 3 && !readOnly) { e.preventDefault(); removeActiveCorner(); return; }
       if (e.key === "Delete" || e.key === "Backspace") deleteSelected();
       else if (e.key === "r" || e.key === "R") rotateSelected();
       else if (e.key === "Escape") { setSelectedId(null); setSelectedFurnId(null); setSelectedWallId(null); setSelectedAnnoId(null); setSelectedWireId(null); setWireStart(null); setTool("select"); setPrintPreview(false); setShowMeta(false); setShowBoq(false); setShowProjects(false); }
@@ -2459,6 +2665,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       else if (e.key === "h" || e.key === "H") { stopPicking(); setTool("pan"); }
       else if (e.key === "n" || e.key === "N") { stopPicking(); setTool("note"); }
       else if ((e.key === "c" || e.key === "C") && !e.ctrlKey && !e.metaKey && !readOnly) { stopPicking(); setTool("callout"); }
+      else if ((e.key === "z" || e.key === "Z") && !e.ctrlKey && !e.metaKey && !readOnly) { stopPicking(); setTool("zone"); }
       else if (e.key === "+" || e.key === "=") {
         const r = viewportRef.current?.getBoundingClientRect();
         if (r) zoomAt(r.left + r.width/2, r.top + r.height/2, 1.2);
@@ -3391,6 +3598,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const selectedItem = placed.find(p => p.id === selectedId);
   const selectedAnno = annotations.find(a => a.id === selectedAnnoId);
   const selectedCallout = selectedAnno && isCallout(selectedAnno) ? selectedAnno : null;
+  const selectedZone = selectedAnno && isZone(selectedAnno) ? selectedAnno : null;
 
   // Cursor over viewport
   const viewportCursor =
@@ -3400,6 +3608,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     tool === "wall" ? "crosshair" :
     tool === "note" ? "text" :
     tool === "callout" ? "crosshair" :
+    tool === "zone" ? "crosshair" :
     tool === "stamp" ? "copy" :
     "default";
 
@@ -3487,10 +3696,12 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     : drawingLine ? [lineDraft ? `${act} the next point, double-${act.toLowerCase()} to finish` : `${act} a symbol or the plan to start the ${tool}`, !TOUCH && lineDraft && ["enter", "finish"], !TOUCH && ["esc", lineDraft ? "cancel" : "stop"]]
     : tool === "note" ? [`${act} the drawing to add a note`, !TOUCH && ["esc", "cancel"]]
     : tool === "callout" ? [calloutTip ? `${act} where the box goes` : `${act} the spot to point at`, !TOUCH && ["esc", "cancel"]]
+    : tool === "zone" ? [zoneDraft && zoneDraft.points.length >= 3 ? `${act} the next corner, or the first one to close` : `${act} each corner of the area`, !TOUCH && ["shift", "keep it straight"], !TOUCH && zoneDraft && ["enter", "close"], !TOUCH && ["esc", "cancel"]]
     : tool === "stamp" ? [`${act} the drawing to place another`, `${act.toLowerCase()} the tile again to stop`, !TOUCH && ["esc", "stop"]]
     : tool === "pan" ? (TOUCH ? ["Drag to pan", "pinch to zoom"] : ["Drag to pan", ["wheel", "to zoom"], ["v", "select"]])
     : selectedId ? (TOUCH ? ["Drag to move it", "drag the round handle to rotate"] : ["Drag to move it", ["r", "rotate 15°"], ...deselect])
     : selectedFurnId ? ["Drag to move it", TOUCH ? "drag its handles to rotate or resize" : null, ...deselect]
+    : selectedZone ? ["Drag inside it to move it, a corner to reshape it, a + to add a corner", ...deselect]
     : selectedAnnoId && isCallout(annotations.find(a => a.id === selectedAnnoId)) ? ["Drag the box to move it, the dot to move the arrow, the corner to resize", ...deselect]
     : selectedAnnoId ? ["Drag the note or its arrow to move it", ...deselect]
     : selectedWireId && lineType(wires.find(w => w.id === selectedWireId)) === "duct" && !readOnly
@@ -3709,10 +3920,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
                   <span className="shrink-0 w-10 h-10 rounded-xl bg-[#1A2530] text-amber-300 flex items-center justify-center" aria-hidden="true">
                     <MessageSquareDashed size={22}/>
                   </span>
+                  {/* The same words for both taps (the status bar says which is
+                      next), so the bar keeps its height and the drawing never
+                      shifts between them. */}
                   <div className="min-w-0 text-[15px] font-bold leading-snug" role="status">
-                    {calloutTip
-                      ? <>Callout: now {tapOr} where the box goes.</>
-                      : <>Callout: {tapOr} the spot to point at, then where the box goes.</>}
+                    Callout: {tapOr} the spot to point at, then where the box goes.
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -3720,6 +3932,35 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
                   <CalloutColours value={calloutColourChoice} onChange={setCalloutColourChoice} plain={plain} chosen={chosen}/>
                   <button type="button" onClick={() => setTool("select")}
                           className={`${big} bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] shadow-sm`}><X size={18}/> Cancel</button>
+                </div>
+              </div>
+            );
+          })()}
+          {/* Zone on: the same bar as Duct, saying how to draw one, with Cancel
+              and Done (closes the shape, three corners at least). Its words
+              stay the same while drawing, so the bar never changes height and
+              the drawing never shifts under the next tap. */}
+          {tool === "zone" && !readOnly && (() => {
+            const big = "min-h-[44px] px-3 lg:px-4 rounded-xl text-[14px] font-semibold flex items-center gap-2 whitespace-nowrap";
+            const action = `${big} bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] shadow-sm disabled:opacity-50`;
+            const tapOr = TOUCH ? "tap" : "click";
+            const n = zoneDraft ? zoneDraft.points.length : 0;
+            return (
+              <div role="region" aria-label="Drawing a zone" data-zone-bar="draw"
+                   className="shrink-0 relative z-20 flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 bg-amber-300 text-[#1A2530] border-b-2 border-amber-500 shadow-[0_8px_18px_-10px_rgba(16,28,40,0.45)]">
+                <div className="flex items-center gap-3 min-w-0 flex-1 basis-[280px] min-h-[44px]">
+                  <span className="shrink-0 w-10 h-10 rounded-xl bg-[#1A2530] text-amber-300 flex items-center justify-center" aria-hidden="true">
+                    <Pentagon size={22}/>
+                  </span>
+                  <div className="min-w-0 text-[15px] font-bold leading-snug" role="status">
+                    Zone: {tapOr} round the corners of the area, then {tapOr} the first corner again (or double-{tapOr}) to close it.
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => { cancelZoneDraft(); setTool("select"); }} className={action}><X size={18}/> Cancel</button>
+                  <button type="button" disabled={n < 3} onClick={() => { if (!closeZoneDraft()) { cancelZoneDraft(); setTool("select"); } }} className={action}>
+                    <Check size={18}/> Done
+                  </button>
                 </div>
               </div>
             );
@@ -3826,12 +4067,18 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
             symbolSize={48 * symbolScale}
             wireStart={wireStart}
             lineDraft={lineDraftView}
-            lineGuide={endGuide || lineDraftView?.guide || null}
+            lineGuide={endGuide || lineDraftView?.guide || zoneGuide || null}
             onLineEndDown={readOnly ? null : onLineEndDown}
             callout={{
               onDown: onCalloutDown,
               draft: tool === "callout" && calloutTip ? { tip: calloutTip, cursor: calloutCursor, colour: calloutColourChoice } : null,
               placeholder: "Type the text",
+            }}
+            zone={{
+              onFillDown: onZoneFillDown,
+              onHandleDown: onZoneHandleDown,
+              activeCorner,
+              draft: tool === "zone" && zoneDraft ? { points: zoneDraft.points, cursor: zoneDraft.cursor, colour: nextZoneColour(annotations) } : null,
             }}
             onWireSelect={onWireSelect}
             spacePressed={spacePressed}
@@ -3865,7 +4112,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
           {/* Floating tool toolbar */}
           {/* Tools, labelled and big, with Floor plan (opens the sketch for
               this drawing, round-tripping back here) at the top. */}
-          <FloatingToolbar labelled tool={picking ? "several" : tool} tools={readOnly ? ["select", "wire", "duct"] : ["select", "wire", "duct", "callout", "several"]}
+          <FloatingToolbar labelled tool={picking ? "several" : tool} tools={readOnly ? ["select", "wire", "duct"] : ["select", "wire", "duct", "callout", "zone", "several"]}
             lead={{ label: "Floor plan", icon: FloorPlanIcon, tip: "Floor plan: draw or edit this floor's plan, to scale", onClick: () => openFloorPlan(activeSheet?.sketchId) }}
             setTool={(t) => {
               if (t === "several") { startPicking(); return; }
@@ -3900,6 +4147,51 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
                   className="flex-1 basis-[180px] min-w-0 max-w-[440px] min-h-[44px] px-3 rounded-xl text-[15px] bg-white dark:bg-[#0E141B] text-slate-900 dark:text-slate-100 ring-1 ring-slate-300 dark:ring-[#2A3947] focus:ring-2 focus:ring-[#3FB7C9] focus:outline-none placeholder:text-slate-400 shadow-md"/>
                 <CalloutColours value={selectedCallout.colour || "black"} onChange={onCalloutColour} plain={plain} chosen={chosen} compact/>
                 <button type="button" onClick={deleteSelected} className={action} aria-label="Delete callout"><Trash2 size={17}/> Delete</button>
+                <button type="button" onClick={() => setSelectedAnnoId(null)} className={action}>
+                  <Check size={18}/> Done
+                </button>
+              </div>
+            );
+          })()}
+
+          {/* A zone selected: its name, colour, the legend, the chosen corner,
+              Delete and Done, floating over the drawing like the callout
+              bar. The name box takes the typing as soon as a zone is drawn. */}
+          {selectedZone && tool === "select" && !readOnly && (() => {
+            const big = "min-h-[44px] px-3 rounded-xl text-[14px] font-semibold flex items-center gap-2 whitespace-nowrap";
+            const plain = `${big} bg-white dark:bg-[#22303D] text-[#1A2530] dark:text-slate-100 ring-1 ring-[#1A2530]/25 dark:ring-[#2A3947] hover:bg-slate-50 dark:hover:bg-[#283643] shadow-md`;
+            const chosen = `${big} bg-[#E6F6F8] dark:bg-[#22303D] text-[#1A2530] dark:text-slate-100 ring-2 ring-[#1A2530] dark:ring-[#5FD0E0] shadow-md`;
+            const action = `${big} bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] shadow-md disabled:opacity-50`;
+            const canRemove = activeCorner != null && zonePoints(selectedZone).length > 3;
+            return (
+              <div role="region" aria-label="Zone" data-zone-bar="edit"
+                   className={`absolute ${openNote ? "top-[6.5rem]" : "top-16"} left-20 right-4 z-20 flex flex-wrap items-center justify-center gap-2 pointer-events-none [&>*]:pointer-events-auto`}>
+                <input ref={zoneNameInputRef} type="text" value={selectedZone.name || ""} maxLength={ZONE.maxName}
+                  onChange={(e) => onZoneName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); setSelectedAnnoId(null); }
+                  }}
+                  placeholder="Zone name, e.g. Zone 1 – Ground floor east"
+                  aria-label="Zone name"
+                  className="flex-1 basis-[180px] min-w-0 max-w-[400px] min-h-[44px] px-3 rounded-xl text-[15px] bg-white dark:bg-[#0E141B] text-slate-900 dark:text-slate-100 ring-1 ring-slate-300 dark:ring-[#2A3947] focus:ring-2 focus:ring-[#3FB7C9] focus:outline-none placeholder:text-slate-400 shadow-md"/>
+                <div role="radiogroup" aria-label="Zone colour" className="flex gap-1">
+                  {ZONE_COLOURS.map((c) => (
+                    <button key={c.key} type="button" role="radio" aria-checked={selectedZone.colour === c.key} data-zone-colour={c.key}
+                            aria-label={c.label} title={c.label} onClick={() => onZoneColour(c.key)}
+                            className={`${selectedZone.colour === c.key ? chosen : plain} w-9 justify-center !px-0`}>
+                      <span aria-hidden="true" className="w-5 h-5 rounded ring-1 ring-black/25" style={{ background: c.hex }}/>
+                    </button>
+                  ))}
+                </div>
+                <button type="button" aria-pressed={!!selectedZone.legend} onClick={() => onZoneLegend(!selectedZone.legend)}
+                        title="List this zone in the drawing's legend" className={selectedZone.legend ? chosen : plain}>
+                  {selectedZone.legend && <Check size={16}/>} In legend
+                </button>
+                {activeCorner != null && (
+                  <button type="button" onClick={removeActiveCorner} disabled={!canRemove} className={action}
+                          title={canRemove ? "Take out the chosen corner" : "A zone keeps three corners at least"}>Remove corner</button>
+                )}
+                <button type="button" onClick={deleteSelected} className={action}><Trash2 size={17}/> Delete zone</button>
                 <button type="button" onClick={() => setSelectedAnnoId(null)} className={action}>
                   <Check size={18}/> Done
                 </button>
@@ -3952,7 +4244,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
             {/* The counts always show; the hint after them truncates. */}
             <StatusCount label="SYMBOLS" value={placed.length} />
             <StatusCount label="WIRES" value={wires.length} />
-            <StatusCount label="NOTES" value={annotations.length} />
+            <StatusCount label="NOTES" value={annotations.filter(a => !isZone(a)).length} />
+            {annotations.some(isZone) && <StatusCount label="ZONES" value={annotations.filter(isZone).length} />}
             <span>TOOL <span className="text-[#22808F] ml-1">{tool.toUpperCase()}</span></span>
             <StatusHint parts={statusParts} />
           </StatusBar>
@@ -3974,6 +4267,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               updateAnnoText={updateAnnoText}
               onCalloutText={readOnly ? null : onCalloutText}
               onCalloutColour={readOnly ? null : onCalloutColour}
+              zoneActions={readOnly ? null : {
+                onName: onZoneName, onColour: onZoneColour, onOpacity: onZoneOpacity, onLegend: onZoneLegend,
+                onRemoveCorner: removeActiveCorner,
+                canRemoveCorner: !!selectedZone && activeCorner != null && zonePoints(selectedZone).length > 3,
+              }}
               setRotation={setRotation}
               setItemScale={setItemScale}
               rotateSelected={rotateSelected}

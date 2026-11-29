@@ -160,12 +160,12 @@ test("the Callout tool: on the toolbar, a tap for the spot and a tap for the box
   const sp = src("components/SheetParts.jsx");
   assert.match(sp, /callout: \{ icon: MessageSquareDashed, label: "Callout", hint: "C"/);
   const ed = src("components/ElectricalPlanTool.jsx");
-  assert.match(ed, /tools=\{readOnly \? \["select", "wire", "duct"\] : \["select", "wire", "duct", "callout", "several"\]\}/);
+  assert.match(ed, /tools=\{readOnly \? \["select", "wire", "duct"\] : \["select", "wire", "duct", "callout", "zone", "several"\]\}/);
   // Taps work as Stamp's do: on the plan or on a symbol, a drag still pans,
   // a pinch still zooms.
-  assert.match(ed, /const tapping = \(tool === "stamp" \|\| tool === "callout" \|\| drawingLine\)/);
+  assert.match(ed, /const tapping = \(tool === "stamp" \|\| tool === "callout" \|\| tool === "zone" \|\| drawingLine\)/);
   assert.match(ed, /if \(tool === "stamp"\) stampAt\(tap\.at\);\n\s+else if \(tool === "callout"\) calloutTap\(tap\.at\);/);
-  assert.match(ed, /const onItemMouseDown = \(e, item\) => \{\n\s+if \(tool === "pan" \|\| spacePressed\) return;\n\s+if \(tool === "callout"\) return;/);
+  assert.match(ed, /const onItemMouseDown = \(e, item\) => \{\n\s+if \(tool === "pan" \|\| spacePressed\) return;\n\s+if \(tool === "callout" \|\| tool === "zone"\) return;/);
   // The second tap places it, selects it, and the tool goes back to Select.
   const tap = ed.slice(ed.indexOf("const calloutTap = (at) =>"), ed.indexOf("const onCalloutText"));
   assert.match(tap, /snapshot\(\);[\s\S]*setSelectedAnnoId\(c\.id\);\n\s+setTool\("select"\);/);
