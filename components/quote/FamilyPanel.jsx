@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Plus, X } from "lucide-react";
 import {
   FAMILIES, FINISHES, DEFAULT_FINISH, BOX_GANGS, BOX_DEPTHS, BOX_MATERIALS, DEFAULT_MATERIAL, PRESET_BOX_TYPES,
-  badPrice, familyRows, backBoxRows, partsOf, priceValue, pricePatch, boxKey, boxLabel, parseBoxKey,
+  badPrice, familyRows, backBoxRows, boxShare, partsOf, priceValue, pricePatch, boxKey, boxLabel, parseBoxKey,
 } from "@/lib/quoteFamilies";
 
 /* ============================================================================
@@ -196,12 +196,14 @@ function QuoteBoxes({ line, counts, onChange }) {
     ? onChange({ boxEdits: { ...edits, [r.id]: { ...(edits[r.id] || {}), ...patch } } })
     : onChange({ boxExtra: extra.map((x) => (x.id === r.id ? { ...x, ...patch } : x)) }));
   const splitOf = (r) => (Array.isArray(rawOf(r).parts) ? rawOf(r).parts : []);
+  // A new part: one box, the row's size in a material it hasn't got yet;
+  // its gang, depth, material and count can all then be changed.
   const split = (r) => {
-    const used = new Set(r.parts.map((p) => p.m));
+    const used = new Set(r.parts.filter((p) => p.g === r.g && p.d === r.d).map((p) => p.m));
     const next = BOX_MATERIALS.find((m) => !used.has(m.key)) || BOX_MATERIALS[1];
-    editRow(r, { parts: [...splitOf(r), { m: next.key, qty: "1" }] });
+    editRow(r, { parts: [...splitOf(r), { g: r.g, d: r.d, m: next.key, qty: "1" }] });
   };
-  // Part 0 is the row's own material; the rest are its split.
+  // Part 0 is the row's own type; the rest are its split, each a full box type.
   const editPart = (r, i, patch) => (i === 0 ? editRow(r, patch) : editRow(r, { parts: splitOf(r).map((p, k) => (k === i - 1 ? { ...p, ...patch } : p)) }));
   const dropPart = (r, i) => editRow(r, { parts: splitOf(r).filter((_, k) => k !== i - 1) });
   const addRow = () => onChange({ boxExtra: [...extra, { id: `x${Date.now().toString(36)}`, g: 1, d: "35", m: DEFAULT_MATERIAL, qty: "1" }] });
@@ -235,18 +237,36 @@ function QuoteBoxes({ line, counts, onChange }) {
                       <span className="inline-flex items-center gap-1 text-pw-muted">&times;
                         <CountBox value={rawOf(r).qty} onChange={(v) => editRow(r, { qty: v })} placeholder={r.auto ? String(r.drawn) : ""} label={`How many ${r.size}`} />
                       </span>
-                      <button type="button" onClick={() => split(r)} className={`${link} ml-1`} data-split title={`Share the ${r.qty} across materials`}>Split</button>
+                      <button type="button" onClick={() => split(r)} className={`${link} ml-1`} data-split title={`Split off some of the ${r.qty} as another box type`}>Split</button>
                     </span>
-                  ) : <span className="pl-3 text-pw-muted" aria-hidden="true">&#8627;</span>}
+                  ) : (
+                    // A split part: a box type of its own (gang and depth here,
+                    // material and count beside).
+                    <span className="inline-flex flex-wrap items-center gap-1 pl-3" data-box-part={i}>
+                      <span className="text-pw-muted" aria-hidden="true">&#8627;</span>
+                      <select value={p.g} onChange={(e) => editPart(r, i, { g: Number(e.target.value), d: p.d, m: p.m })} aria-label={`Split part ${i} of ${r.size}: gang`} className={sel}>
+                        {BOX_GANGS.map((x) => <option key={x} value={x}>{x}G</option>)}
+                      </select>
+                      <select value={p.d} onChange={(e) => editPart(r, i, { d: e.target.value, g: p.g, m: p.m })} aria-label={`Split part ${i} of ${r.size}: depth`} className={sel}>
+                        {BOX_DEPTHS.map((x) => <option key={x} value={x}>{x}mm</option>)}
+                      </select>
+                    </span>
+                  )}
                 </td>
                 <td className="py-1 pr-2 align-middle">
                   <span className="inline-flex flex-wrap items-center gap-1.5">
-                    <select value={p.m} onChange={(e) => editPart(r, i, { m: e.target.value })} aria-label={`${r.size}: material`} className={sel}>
+                    <select value={p.m} onChange={(e) => editPart(r, i, i === 0 ? { m: e.target.value } : { m: e.target.value, g: p.g, d: p.d })} aria-label={i === 0 ? `${r.size}: material` : `Split part ${i} of ${r.size}: material`} className={sel}>
                       {BOX_MATERIALS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
                     </select>
-                    {r.parts.length > 1 && (i === 0
-                      ? <span className="text-pw-muted tabular-nums" title={`The rest of the ${r.qty}`}>&times;{p.qty}</span>
-                      : <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(splitOf(r)[i - 1] || {}).qty} onChange={(v) => editPart(r, i, { qty: v })} label={`How many ${p.label}`} /></span>)}
+                    {r.parts.length > 1 && (i === 0 ? (() => {
+                      // What's left of the row's count for its own type, said in words.
+                      const s = boxShare(r);
+                      return s.over
+                        ? <span data-box-left className="text-[11px] font-semibold text-amber-700 dark:text-amber-300" title="The split rows below add up to more than this row's count">split rows add up to {s.split}, more than {r.qty}</span>
+                        : <span data-box-left className="text-[11px] text-pw-muted tabular-nums" title={`${r.qty} in all, less the ${s.split} split off below`}>{s.left} left of {r.qty}</span>;
+                    })() : (
+                      <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(splitOf(r)[i - 1] || {}).qty} onChange={(v) => editPart(r, i, { qty: v, g: p.g, d: p.d, m: p.m })} label={`How many ${p.label}`} /></span>
+                    ))}
                   </span>
                 </td>
                 <td className="py-1 pr-2 text-right align-middle">

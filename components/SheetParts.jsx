@@ -20,8 +20,8 @@ import { findFurniture, FURNITURE, FURNITURE_VIEWBOX, FURNITURE_COLOUR } from "@
 import { drawSymbol } from "@/lib/symbolPdf";
 import { isCallout, isNote, drawCalloutPdf, CALLOUT_COLOURS } from "@/lib/callouts";
 import { CalloutMark, CalloutEditorMarks } from "@/components/CalloutMark";
-import { isZone, legendZones, zoneColour, zoneOpacity, ZONE_COLOURS, ZONE } from "@/lib/zones";
-import { ZoneLayer, ZoneEditorMarks } from "@/components/ZoneMark";
+import { isZone, legendZones, zoneColour, zoneOpacity, zonePattern, ZONE_COLOURS, ZONE_PATTERNS, ZONE } from "@/lib/zones";
+import { ZoneLayer, ZoneEditorMarks, ZoneSwatch } from "@/components/ZoneMark";
 import { WIRE_STRENGTHS, normaliseWireStrength, wireStyle } from "@/lib/wireStrength";
 import { LINE_TYPES, LINE_ARROWS, DUCT_FLOWS, DUCT_ARROW_GAP, SQUARE_LABEL, screenArrowGap, lineType, lineArrows, ductFlow, lineLook, lineArrowMarks, flowArrows, visibleEnds, linePoints, symbolGap, linesUsed } from "@/lib/lineTypes";
 import { FLOOR_LINKS } from "@/lib/symbolDrafts/marks";
@@ -1221,15 +1221,15 @@ function LegendLines({ wires, colourMode, wireStrength }) {
 }
 
 // Zones ticked "Show in legend" (lib/zones.js): a swatch as the zone is
-// drawn, and its name. Nothing when there are none.
-function LegendZones({ zones }) {
+// drawn (its colour, and its pattern if it has one), and its name. Nothing
+// when there are none. idPrefix: keeps the editor's and the print sheet's
+// pattern ids apart.
+function LegendZones({ zones, idPrefix = "zone-leg" }) {
   return (zones || []).map((z) => {
     const hex = zoneColour(z.colour).hex;
     return (
       <div key={z.id} data-legend-zone={z.id} style={LEGEND_ROW}>
-        <svg viewBox="0 0 22 22" width={22} height={22} style={{ flexShrink: 0 }}>
-          <rect x={3} y={3} width={16} height={16} fill={hex} fillOpacity={zoneOpacity(z)} stroke={hex} strokeWidth={ZONE.stroke}/>
-        </svg>
+        <ZoneSwatch id={`${idPrefix}-${z.id}`} hex={hex} opacity={zoneOpacity(z)} pattern={zonePattern(z)}/>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>{String(z.name).trim()}</div>
         </div>
@@ -1289,7 +1289,7 @@ function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones
             );
           })}
           <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
-          <LegendZones zones={zones} />
+          <LegendZones zones={zones} idPrefix="zone-leg-ed" />
         </div>
       )}
     </div>
@@ -2003,7 +2003,7 @@ function DrawingArea({
            style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", overflow: "visible" }}>
         {/* Zones (lib/zones.js) first, under everything else, as in the print
             sheet. A press on one is ElectricalPlanTool's onZoneFillDown. */}
-        <ZoneLayer annotations={annotations} onFillDown={zone ? zone.onFillDown : null}/>
+        <ZoneLayer annotations={annotations} onFillDown={zone ? zone.onFillDown : null} idPrefix="zone-pat-ed"/>
         {/* Wires and ducts: straight between two symbols, or a run with free
             ends and bends (lib/lineTypes.js linePoints) */}
         {wires.map(w => {
@@ -2677,6 +2677,20 @@ function ZoneInspector({ zone, actions, deleteSelected }) {
               className={`${panelChoice(zone.colour === c.key)} flex items-center justify-center gap-1`}>
               <span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm ring-1 ring-black/20" style={{ background: c.hex }}/>
               {c.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div>
+        <div className={`${PANEL_LABEL} mb-1.5`}>Pattern</div>
+        <div role="radiogroup" aria-label="Zone pattern" className="grid grid-cols-2 gap-1">
+          {ZONE_PATTERNS.map((p) => (
+            <button key={p.key} type="button" role="radio" aria-checked={zonePattern(zone) === p.key} disabled={off}
+              data-zone-inspector-pattern={p.key} onClick={() => a.onPattern && a.onPattern(p.key)}
+              className={`${panelChoice(zonePattern(zone) === p.key)} flex items-center justify-center gap-1.5`}>
+              <ZoneSwatch id={`zone-pat-insp-${p.key}`} hex={zoneColour(zone.colour).hex} opacity={zoneOpacity(zone)} pattern={p.key}
+                size={16} box={12} stroke={1.2} scale={0.45}/>
+              {p.label}
             </button>
           ))}
         </div>
@@ -5299,7 +5313,7 @@ function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength,
         );
       })}
       <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
-      <LegendZones zones={zones} />
+      <LegendZones zones={zones} idPrefix="zone-leg-print" />
     </div>
   );
 }
@@ -5347,7 +5361,7 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
       <ScaleBar bg={bgImage} />
       <svg width={DRAW.w} height={DRAW.h}
            style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
-        <ZoneLayer annotations={annotations}/>
+        <ZoneLayer annotations={annotations} idPrefix="zone-pat-print"/>
         {(() => {
           const byId = new Map(placed.map((p) => [p.id, p]));
           return wires.map(w => {

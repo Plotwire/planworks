@@ -7,7 +7,8 @@ import {
   Palette, Ruler, Hand, Sparkles, Type, Printer, Settings,
   ChevronRight, X, FileText, Eye, EyeOff, Layers, FlipHorizontal2, Check, AirVent, MessageSquareDashed, Pentagon,
 } from "lucide-react";
-import { isZone, zonePoints, zoneCorners, newZone, nextZoneColour, nextZoneName, moveZone, moveZoneCorner, addZoneCorner, removeZoneCorner, zoneSideMiddles, setZoneName, setZoneColour, setZoneOpacity, setZoneLegend, ZONE_COLOURS, ZONE } from "@/lib/zones";
+import { isZone, zonePoints, zoneCorners, newZone, nextZoneStyle, nextZoneName, moveZone, moveZoneCorner, addZoneCorner, removeZoneCorner, zoneSideMiddles, setZoneName, setZoneColour, setZonePattern, setZoneOpacity, setZoneLegend, zoneColour, zoneOpacity, zonePattern, ZONE_COLOURS, ZONE_PATTERNS, ZONE } from "@/lib/zones";
+import { ZoneSwatch } from "@/components/ZoneMark";
 import { isCallout, newCallout, moveCalloutBox, moveCalloutTip, resizeCallout, setCalloutText, setCalloutColour, CALLOUT_COLOURS, DEFAULT_CALLOUT_COLOUR, CALLOUT } from "@/lib/callouts";
 import { snapLine, lineOk, mirrorCopies, inBox } from "@/lib/planMirror";
 import { listProjects, getProjectData, getProjectRecord, deleteProjectRow, unreferencedPlanPaths } from "@/lib/db";
@@ -1992,8 +1993,9 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (!corners || readOnly) return false;
     const z = newZone({
       id: "z_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-      // Colours differ on this floor; zones are numbered across the building.
-      points: corners, colour: nextZoneColour(annotations), name: nextZoneName(project.sheets.flatMap(s => s.annotations || [])),
+      // Colour and pattern differ on this floor (the eight plain colours, then
+      // striped, cross-hatched, dotted); zones are numbered across the building.
+      points: corners, ...nextZoneStyle(annotations), name: nextZoneName(project.sheets.flatMap(s => s.annotations || [])),
     });
     cancelZoneDraft();
     snapshot();
@@ -2057,6 +2059,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const onZoneColour = (key) => zoneEdit("colour", z => setZoneColour(z, key), false);
   const onZoneOpacity = (v) => zoneEdit("opacity", z => setZoneOpacity(z, v), true);
   const onZoneLegend = (on) => zoneEdit("legend", z => setZoneLegend(z, on), false);
+  const onZonePattern = (key) => zoneEdit("pattern", z => setZonePattern(z, key), false);
   const removeActiveCorner = () => {
     const z = selectedAnnoId && annotations.find(a => a.id === selectedAnnoId);
     if (!z || !isZone(z) || readOnly || activeCorner == null || zonePoints(z).length <= 3) return;
@@ -4078,7 +4081,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               onFillDown: onZoneFillDown,
               onHandleDown: onZoneHandleDown,
               activeCorner,
-              draft: tool === "zone" && zoneDraft ? { points: zoneDraft.points, cursor: zoneDraft.cursor, colour: nextZoneColour(annotations) } : null,
+              draft: tool === "zone" && zoneDraft ? { points: zoneDraft.points, cursor: zoneDraft.cursor, ...nextZoneStyle(annotations) } : null,
             }}
             onWireSelect={onWireSelect}
             spacePressed={spacePressed}
@@ -4183,6 +4186,20 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
                     </button>
                   ))}
                 </div>
+                {/* Its pattern: plain, stripes, cross-hatch or dots, each shown
+                    in the zone's own colour. */}
+                <div role="radiogroup" aria-label="Zone pattern" className="flex gap-1">
+                  {ZONE_PATTERNS.map((p) => (
+                    <button key={p.key} type="button" role="radio" aria-checked={zonePattern(selectedZone) === p.key} data-zone-pattern={p.key}
+                            aria-label={p.label} title={p.label} onClick={() => onZonePattern(p.key)}
+                            className={`${zonePattern(selectedZone) === p.key ? chosen : plain} w-9 justify-center !px-0`}>
+                      <span aria-hidden="true" className="inline-flex">
+                        <ZoneSwatch id={`zone-pat-bar-${p.key}`} hex={zoneColour(selectedZone.colour).hex} opacity={zoneOpacity(selectedZone)} pattern={p.key}
+                          size={22} box={20} stroke={1.4} scale={0.5}/>
+                      </span>
+                    </button>
+                  ))}
+                </div>
                 <button type="button" aria-pressed={!!selectedZone.legend} onClick={() => onZoneLegend(!selectedZone.legend)}
                         title="List this zone in the drawing's legend" className={selectedZone.legend ? chosen : plain}>
                   {selectedZone.legend && <Check size={16}/>} In legend
@@ -4268,7 +4285,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               onCalloutText={readOnly ? null : onCalloutText}
               onCalloutColour={readOnly ? null : onCalloutColour}
               zoneActions={readOnly ? null : {
-                onName: onZoneName, onColour: onZoneColour, onOpacity: onZoneOpacity, onLegend: onZoneLegend,
+                onName: onZoneName, onColour: onZoneColour, onPattern: onZonePattern, onOpacity: onZoneOpacity, onLegend: onZoneLegend,
                 onRemoveCorner: removeActiveCorner,
                 canRemoveCorner: !!selectedZone && activeCorner != null && zonePoints(selectedZone).length > 3,
               }}
