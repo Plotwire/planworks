@@ -56,3 +56,15 @@ test("All drawings from another section opens the dashboard's list; on the dashb
   assert.match(home, /window\.location\.hash !== "#drawings"\) return undefined;[\s\S]{0,200}setTimeout\(showAllDrawings, 150\)/);
   assert.match(home, /actions=\{\{ drawings: showAllDrawings \}\}/);
 });
+
+test("the rail keeps its spacing inside screens that zero every margin and padding", () => {
+  // The dashboard and Timesheets reset margins and padding for everything
+  // inside them (.pw-home *, .pw-ts *: one class). The rail's spacing rules
+  // use two classes, so they win there, as the old copies' rules did.
+  const css = read("app/globals.css");
+  assert.match(css, /\.pw-rail\.pw-rail \{ padding: 18px 0; \}/);
+  assert.match(css, /\.pw-rail \.pw-rail-brand \{ margin-bottom: 18px; \}/);
+  assert.match(css, /\.pw-rail \.pw-rail-avatar \{ margin-top: 6px; \}/);
+  assert.match(css, /\.pw-help-wrap \.pw-help-menu \{ position: absolute;[^}]*padding: 6px;/);
+  assert.match(css, /\.pw-help-back \.pw-help-note \{[^}]*padding: 22px;/);
+});
