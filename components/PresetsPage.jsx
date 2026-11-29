@@ -10,6 +10,7 @@ import React from "react";
 import { useRouter } from "next/navigation";
 import { useApp } from "@/components/AppShell";
 import { BoqTemplateEditor } from "@/components/SheetParts";
+import AppFrame from "@/components/shell/AppFrame";
 
 export default function PresetsPage() {
   const router = useRouter();
@@ -21,10 +22,11 @@ export default function PresetsPage() {
     // defaults as if they were this account's presets.
     const offline = presetsFrom === "none";
     return (
-      <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center px-6">
+      <AppFrame current="presets" crumb="Presets & pricing">
+      <div className="min-h-[50vh] flex items-center justify-center px-6">
         <div className="max-w-md text-center">
-          <div className="text-[11px] tracking-[0.3em] uppercase text-slate-500">Presets &amp; pricing</div>
-          <p className="mt-3 text-[15px] text-slate-700">
+          <div className="text-[11px] tracking-[0.3em] uppercase text-pw-muted">Presets &amp; pricing</div>
+          <p className="mt-3 text-[15px] text-pw-ink-2">
             {offline
               ? "Your presets haven't been downloaded to this device yet, and there's no signal. Try again when you have signal."
               : "Loading your presets…"}
@@ -37,15 +39,19 @@ export default function PresetsPage() {
           )}
         </div>
       </div>
+      </AppFrame>
     );
   }
 
+  // In the app's frame, with the rail (components/shell/AppFrame.jsx).
   return (
-    <BoqTemplateEditor
-      saved={boqTemplate}
-      savedPrefs={boqPrefs}
-      onSave={async (tpl, prefs) => { await saveBoqTemplate?.(tpl, prefs); }}
-      onClose={home}
-    />
+    <AppFrame current="presets" crumb="Presets & pricing">
+      <BoqTemplateEditor
+        saved={boqTemplate}
+        savedPrefs={boqPrefs}
+        onSave={async (tpl, prefs) => { await saveBoqTemplate?.(tpl, prefs); }}
+        onClose={home}
+      />
+    </AppFrame>
   );
 }

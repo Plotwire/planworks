@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useApp } from "@/components/AppShell";
 import { StatusIcon } from "@/components/StatusMark";
-import AppRailLinks from "@/components/AppRailLinks";
+import AppRail from "@/components/shell/AppRail";
 import { useTimesheetsAddon } from "@/lib/timesheets/useTimesheetsAddon";
 import { listJobs, listWorkTypes } from "@/lib/timesheets/lists";
 import { getContext, listTeam } from "@/lib/timesheets/entries";
@@ -70,15 +70,8 @@ export default function TimesheetsHome({ onClose }) {
     <div className="pw-ts">
       <style>{CSS}</style>
       <div className="ts-app">
-        <aside className="ts-rail">
-          <button type="button" className="ts-brandmark" onClick={onClose} title="Plotwire dashboard" aria-label="Plotwire dashboard">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M13 2 4 13h6l-1 9 9-11h-6l1-9z" fill="#08313a"/></svg>
-          </button>
-          {/* The same rail as the dashboard's (components/AppRailLinks.jsx). */}
-          <AppRailLinks current="timesheets" />
-          <div className="ts-rail-spacer" />
-          <div className="ts-rail-avatar" aria-hidden="true">{initials}</div>
-        </aside>
+        {/* The left rail, the same in every section (components/shell/AppRail.jsx). */}
+        <AppRail current="timesheets" timesheets initials={initials} />
 
         <div className="ts-main">
           <header className="ts-topbar">
@@ -221,47 +214,6 @@ html.dark .pw-ts{--ink:#E7EDF3; --ink-2:#B6C2CE; --muted:#8595A3; --muted-2:#6B7
   --navy:#0A1016; --navy-2:#16202B; --navy-line:#283642; --blueprint:rgba(63,183,201,.10);
   --teal-soft:rgba(63,183,201,.14); --teal-soft-line:rgba(63,183,201,.35)}
 .pw-ts .ts-app{display:flex; height:100%; width:100%; background:var(--paper)}
-
-.pw-ts .ts-rail{width:74px; flex-shrink:0; background:var(--navy); display:flex; flex-direction:column; align-items:center; padding:18px 0; gap:6px; position:relative}
-.pw-ts .ts-rail::after{content:""; position:absolute; inset:0 0 0 auto; width:1px; background:rgba(255,255,255,.05)}
-.pw-ts .ts-brandmark{width:42px; height:42px; border:0; border-radius:12px; background:linear-gradient(150deg,var(--teal),var(--teal-700)); display:grid; place-items:center; margin-bottom:18px; box-shadow:0 6px 16px -4px rgba(63,183,201,.5); cursor:pointer}
-.pw-ts .ts-brandmark svg{width:22px; height:22px}
-/* Left rail (Joe, 17 Nov). Mouse: teal icons; hovering anywhere on an item
-   slides out a teal pill with its name, over the page (it never pushes the
-   page sideways), in about 150 ms, and back when the mouse leaves. Touch (no
-   hover): the teal icon with its short name underneath, always shown. The
-   page you're on stays highlighted. */
-.pw-ts .ts-rail{z-index:30}
-.pw-ts .navitem{position:relative; width:52px; height:48px; flex-shrink:0; cursor:pointer; color:var(--teal); outline:none; border-radius:12px}
-.pw-ts .navpill{position:absolute; left:0; top:0; height:48px; max-width:52px; display:flex; align-items:center; gap:12px; padding-left:16px; overflow:hidden; white-space:nowrap; border-radius:12px; transition:max-width .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease}
-.pw-ts .navpill svg{width:20px; height:20px; flex-shrink:0}
-.pw-ts .navname{font-family:var(--font-inter),system-ui,sans-serif; font-size:14px; font-weight:600; padding-right:18px; opacity:0; transition:opacity .15s ease}
-.pw-ts .navshort{display:none}
-.pw-ts .navitem.active .navpill{background:rgba(63,183,201,.18); color:#5FD0E0; box-shadow:inset 0 0 0 1.5px rgba(63,183,201,.55)}
-.pw-ts .navitem.active::before{content:""; position:absolute; left:-11px; top:12px; bottom:12px; width:3px; border-radius:0 3px 3px 0; background:var(--teal)}
-@media (hover:hover) and (pointer:fine){
-  .pw-ts .navitem:hover .navpill, .pw-ts .navitem:focus-visible .navpill{max-width:260px; background:var(--action); color:#fff; box-shadow:0 10px 24px -10px rgba(0,0,0,.55); z-index:5}
-  .pw-ts .navitem.is-open .navpill{background:var(--action); color:#fff}
-  .pw-ts .navitem:hover .navname, .pw-ts .navitem:focus-visible .navname{opacity:1}
-}
-@media (hover:none), (pointer:coarse){
-  .pw-ts .navitem{width:64px; height:auto; min-height:52px; padding:6px 0 5px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px}
-  .pw-ts .navpill{position:static; height:auto; max-width:none; padding:0; overflow:visible; background:none; box-shadow:none}
-  .pw-ts .navname{display:none}
-  .pw-ts .navshort{display:block; font-size:10px; font-weight:600; line-height:1.1; color:#9fd8e2; text-align:center; white-space:nowrap}
-  .pw-ts .navitem.active{background:rgba(63,183,201,.18); box-shadow:inset 0 0 0 1.5px rgba(63,183,201,.55)}
-  .pw-ts .navitem.active .navpill{background:none; box-shadow:none}
-  .pw-ts .navitem.active::before{left:-5px}
-  .pw-ts .navitem.is-open{background:var(--action)}
-  .pw-ts .navitem.is-open, .pw-ts .navitem.is-open .navshort{color:#fff}
-}
-@media (max-width:720px) and (hover:none), (max-width:720px) and (pointer:coarse){
-  .pw-ts .navitem{width:56px}
-  .pw-ts .navshort{font-size:9px; letter-spacing:-.01em}
-  .pw-ts .navitem.active::before{left:-2px}
-}
-.pw-ts .ts-rail-spacer{flex:1}
-.pw-ts .ts-rail-avatar{width:40px; height:40px; border-radius:50%; background:var(--navy-2); border:1.5px solid var(--navy-line); color:#cdd6e0; display:grid; place-items:center; font-weight:600; font-size:13px; font-family:var(--font-space-grotesk),sans-serif; margin-top:6px}
 
 .pw-ts .ts-main{flex:1; display:flex; flex-direction:column; min-width:0}
 .pw-ts .ts-topbar{height:62px; flex-shrink:0; background:rgba(255,255,255,.85); backdrop-filter:saturate(1.4) blur(10px); border-bottom:1px solid var(--line); display:flex; align-items:center; gap:14px; padding:0 30px}
@@ -507,7 +459,6 @@ html.dark .pw-ts .ts-gate-ic{color:var(--teal)}
 .pw-ts .ts-gate-actions{display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:8px}
 
 @media (max-width:720px){
-  .pw-ts .ts-rail{width:60px}
   .pw-ts .ts-topbar{padding:0 14px; gap:10px}
   .pw-ts .ts-topbar-right{gap:8px}
   .pw-ts .ts-account-text,.pw-ts .ts-crumb{display:none}

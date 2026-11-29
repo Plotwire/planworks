@@ -3108,83 +3108,82 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
     if (ok) { setFlash(true); setTimeout(() => setFlash(false), 1800); }
   };
 
-  const cell = "w-full bg-transparent outline-none rounded-md px-2 py-1.5 focus:bg-[#ECF8FA] focus:ring-1 focus:ring-[#3FB7C9]/40";
+  const cell = "w-full bg-transparent outline-none rounded-md px-2 py-1.5 focus:bg-pw-teal-soft focus:ring-1 focus:ring-[#3FB7C9]/40";
 
-  // A full page (app/presets, reached from the dashboard's Presets & pricing
-  // section), not a box over a drawing: presets are set here, and a drawing's
-  // quote only ever changes its own prices.
+  // The Presets page's content (app/presets): it sits in the app's frame with
+  // the rail (components/PresetsPage.jsx, components/shell/AppFrame.jsx), so
+  // it starts with the standard page header and uses the app's colours
+  // (pw-..., light and dark). Not a box over a drawing: presets are set here,
+  // and a drawing's quote only ever changes its own prices. Leaving by the
+  // rail saves whatever's typed (the effect above, on the way out).
   return (
-    <div className="min-h-screen bg-[#F4F6F9] text-slate-800">
-      <header className="sticky top-0 z-20 bg-[#1A2530] shadow-sm">
-        <div className="max-w-5xl mx-auto flex items-center gap-3 px-4 sm:px-6 h-16">
-          <button onClick={close}
-            className="flex items-center gap-1.5 h-11 px-3 rounded-lg bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)] text-[13px] font-semibold shrink-0">
-            <ArrowLeft size={18}/> Dashboard
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="text-[10px] tracking-[0.3em] uppercase text-[#9fd8e2]">Presets &amp; pricing</div>
-            <h1 className="text-white font-semibold text-[17px] leading-tight truncate" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>Your starting items, specs &amp; prices</h1>
+    <div className="font-pw text-pw-ink">
+      <section className="pw-hero">
+        <div className="pw-hero-glow" />
+        <div className="pw-hero-inner">
+          <div>
+            <div className="pw-eyebrow">Presets &amp; pricing</div>
+            <h1>Your starting items, specs &amp; prices</h1>
+            <p>What every new drawing&rsquo;s quote starts with. Changes save as you type.</p>
           </div>
-          <div className="shrink-0"><StatusPill tone={status.tone} text={status.text} title={status.detail} size="sm" /></div>
+          <div className="pw-hero-actions"><StatusPill tone={status.tone} text={status.text} title={status.detail} size="sm" /></div>
         </div>
-      </header>
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6">
-        <div role="note" className="flex items-start gap-3 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-[14px] leading-snug text-sky-950">
-          <Info size={20} className="mt-px shrink-0 text-sky-700" aria-hidden="true"/>
-          <span><b>These are the starting point for every new drawing.</b> A new drawing keeps the presets it was started with, and changing them here never changes a quote you’ve already started. Inside a drawing you can still change any price on its quote, for that job only.</span>
-        </div>
-        <p className="mt-3 text-[13px] leading-relaxed text-slate-600">
-          Items marked <b>auto</b> take their quantity from the drawing. A <b>unit rate</b> is your selling price for one, before VAT; leave it blank for none. Changes save as you type.
-        </p>
-        {tpl.map((sec, si) => (
-          <section key={sec.key || si} className="mt-5 bg-white rounded-2xl ring-1 ring-slate-200 px-4 sm:px-5 py-4">
-            <input value={sec.title} onChange={(e) => setTitle(si, e.target.value)} aria-label="Section name"
-              className="w-full text-[17px] font-bold text-slate-900 bg-transparent outline-none focus:bg-[#ECF8FA] rounded-md px-1.5 py-1 mb-1"/>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] border-collapse">
-                <thead>
-                  <tr className="text-left text-slate-500 uppercase tracking-wider text-[11px] border-b border-slate-200">
-                    <th className="py-2 w-8">#</th><th className="py-2 pr-2">Item</th><th className="py-2 pr-2">Specification / notes</th>
-                    <th className="py-2 w-14 text-center">Qty</th><th className="py-2 w-[120px] pr-1 text-right">Unit rate</th><th className="w-9"></th>
+      </section>
+      <div role="note" className="flex items-start gap-3 rounded-2xl ring-1 ring-[var(--pw-teal-soft-line)] bg-pw-teal-soft px-4 py-3 text-[14px] leading-snug text-pw-ink">
+        <Info size={20} className="mt-px shrink-0 text-[var(--teal-700)] dark:text-pw-teal" aria-hidden="true"/>
+        <span><b>These are the starting point for every new drawing.</b> A new drawing keeps the presets it was started with, and changing them here never changes a quote you’ve already started. Inside a drawing you can still change any price on its quote, for that job only.</span>
+      </div>
+      <p className="mt-3 text-[13px] leading-relaxed text-pw-ink-2">
+        Items marked <b>auto</b> take their quantity from the drawing. A <b>unit rate</b> is your selling price for one, before VAT; leave it blank for none. Changes save as you type.
+      </p>
+      {tpl.map((sec, si) => (
+        <section key={sec.key || si} className="mt-5 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4">
+          <input value={sec.title} onChange={(e) => setTitle(si, e.target.value)} aria-label="Section name"
+            className="w-full text-[17px] font-bold font-pw-head text-pw-ink bg-transparent outline-none focus:bg-pw-teal-soft rounded-md px-1.5 py-1 mb-1"/>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] border-collapse">
+              <thead>
+                <tr className="text-left text-pw-muted uppercase tracking-wider text-[11px] border-b border-pw-line">
+                  <th className="py-2 w-8">#</th><th className="py-2 pr-2">Item</th><th className="py-2 pr-2">Specification / notes</th>
+                  <th className="py-2 w-14 text-center">Qty</th><th className="py-2 w-[120px] pr-1 text-right">Unit rate</th><th className="w-9"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {sec.items.map((it, ii) => (
+                  <tr key={it.id} className="group border-b border-pw-line-2">
+                    <td className="py-1 text-pw-muted tabular-nums text-[13px]">{ii + 1}</td>
+                    <td className="py-1 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[14px] font-medium text-pw-ink`} placeholder="Item"/></td>
+                    <td className="py-1 pr-1"><input value={it.spec} onChange={(e) => setItem(si, it.id, "spec", e.target.value)} className={`${cell} text-[13px] text-pw-ink-2`} placeholder="Spec / notes"/></td>
+                    <td className="py-1 text-center">{it.sf ? <span title="Quantity auto-fills from the drawing" className="text-[10px] uppercase tracking-wider text-[var(--teal-700)] dark:text-pw-teal bg-[#3FB7C9]/15 rounded px-1.5 py-0.5">auto</span> : <span className="text-pw-muted-2 text-[12px]">—</span>}</td>
+                    <td className="py-1 pr-1">
+                      <div className="flex items-center gap-1">
+                        <span className="text-[13px] text-pw-muted">£</span>
+                        <NumField value={it.rate} keepBlank onChange={(v) => setItem(si, it.id, "rate", v)} aria-label={`Unit rate for ${it.item || "this line"}`}
+                          title={parseNum(it.rate).bad ? "Not a number, so it won't be saved" : "Your selling price for one, before VAT. Blank for none."}
+                          className={`${cell} text-[14px] text-right tabular-nums text-pw-ink${parseNum(it.rate).bad ? " ring-1 ring-amber-400 bg-amber-50 dark:bg-amber-900/30" : ""}`} placeholder="—"/>
+                      </div>
+                    </td>
+                    <td className="py-1 text-center"><button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="p-1.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-pw-muted-2 hover:text-red-500"><X size={16}/></button></td>
                   </tr>
-                </thead>
-                <tbody>
-                  {sec.items.map((it, ii) => (
-                    <tr key={it.id} className="group border-b border-slate-100">
-                      <td className="py-1 text-slate-400 tabular-nums text-[13px]">{ii + 1}</td>
-                      <td className="py-1 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[14px] font-medium text-slate-800`} placeholder="Item"/></td>
-                      <td className="py-1 pr-1"><input value={it.spec} onChange={(e) => setItem(si, it.id, "spec", e.target.value)} className={`${cell} text-[13px] text-slate-600`} placeholder="Spec / notes"/></td>
-                      <td className="py-1 text-center">{it.sf ? <span title="Quantity auto-fills from the drawing" className="text-[10px] uppercase tracking-wider text-[#22808F] bg-[#3FB7C9]/15 rounded px-1.5 py-0.5">auto</span> : <span className="text-slate-300 text-[12px]">—</span>}</td>
-                      <td className="py-1 pr-1">
-                        <div className="flex items-center gap-1">
-                          <span className="text-[13px] text-slate-400">£</span>
-                          <NumField value={it.rate} keepBlank onChange={(v) => setItem(si, it.id, "rate", v)} aria-label={`Unit rate for ${it.item || "this line"}`}
-                            title={parseNum(it.rate).bad ? "Not a number, so it won't be saved" : "Your selling price for one, before VAT. Blank for none."}
-                            className={`${cell} text-[14px] text-right tabular-nums${parseNum(it.rate).bad ? " ring-1 ring-amber-400 bg-amber-50" : ""}`} placeholder="—"/>
-                        </div>
-                      </td>
-                      <td className="py-1 text-center"><button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="p-1.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-slate-300 hover:text-red-500"><X size={16}/></button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <button onClick={() => addItem(si)} className="mt-3 text-[13px] text-[#22808F] hover:text-[#08313a] font-semibold flex items-center gap-1"><Plus size={16}/> Add item to {sec.title}</button>
-          </section>
-        ))}
-        <div className="mt-5 mb-10 bg-white rounded-2xl ring-1 ring-slate-200 px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2 text-[14px] text-slate-700 cursor-pointer select-none">
-            <input type="checkbox" checked={vatOn} onChange={(e) => setVatOn(e.target.checked)} className="w-5 h-5 accent-[var(--action)]"/>
-            Charge VAT (20%) on new quotes
-          </label>
-          <div className="flex gap-2">
-            <button onClick={close} className="h-11 px-4 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[13px] font-semibold">Back to dashboard</button>
-            <button onClick={doSave} disabled={busy} className={`h-11 px-5 rounded-lg text-[13px] font-semibold flex items-center gap-1.5 ${flash ? "bg-emerald-500 text-white" : "bg-[var(--action)] text-[color:var(--action-ink)] hover:bg-[var(--action-hover)]"}`}>
-              {flash ? "Saved ✓" : busy ? "Saving…" : "Save presets"}
-            </button>
+                ))}
+              </tbody>
+            </table>
           </div>
+          <button onClick={() => addItem(si)} className="mt-3 text-[13px] text-[var(--teal-700)] hover:text-[#08313a] dark:text-pw-teal dark:hover:text-white font-semibold flex items-center gap-1"><Plus size={16}/> Add item to {sec.title}</button>
+        </section>
+      ))}
+      <div className="mt-5 mb-4 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        <label className="flex items-center gap-2 text-[14px] text-pw-ink-2 cursor-pointer select-none">
+          <input type="checkbox" checked={vatOn} onChange={(e) => setVatOn(e.target.checked)} className="w-5 h-5 accent-[var(--action)]"/>
+          Charge VAT (20%) on new quotes
+        </label>
+        <div className="flex gap-2">
+          <button onClick={close} className="pw-btn is-plain">Back to dashboard</button>
+          <button onClick={doSave} disabled={busy} className={flash ? "pw-btn bg-emerald-500 text-white" : "pw-btn is-primary"}>
+            {flash ? "Saved ✓" : busy ? "Saving…" : "Save presets"}
+          </button>
         </div>
-      </main>
+      </div>
     </div>
   );
 }

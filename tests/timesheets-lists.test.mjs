@@ -83,7 +83,8 @@ test("a refused save says why", () => {
 });
 
 test("the rail item only shows for accounts with the add-on", () => {
-  assert.match(read("components/HomeScreen.jsx"), /timesheets\.status === "on" && <RailItem name="Timesheets"/);
+  // The shared rail (components/shell/AppRail.jsx) shows it only when told to.
+  assert.match(read("components/HomeScreen.jsx"), /<AppRail current="dashboard" timesheets=\{timesheets\.status === "on"\}/);
 });
 
 test("accounts without the add-on get a short add-on page and none of Timesheets", () => {

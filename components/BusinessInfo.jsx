@@ -155,11 +155,15 @@ export default function BusinessInfo({ onClose, onSkip, onSaved, onboarding = fa
     }
   };
 
-  return (
-    <div className="pw-biz">
+  // Two ways in: the page (app/business), in the app's frame with the rail --
+  // the standard header above and the form in a column below -- or the
+  // first-run welcome form (onboarding), on its own with its title and Skip.
+  const page = !onboarding;
+  const form = (
+    <div className={"pw-biz" + (page ? " is-page" : "")}>
       <style>{CSS}</style>
       <div className="biz-sheet">
-        <header className="biz-head">
+        {!page && <header className="biz-head">
           <div className="biz-head-l">
             <span className="biz-ic"><Building2 size={19} strokeWidth={1.8}/></span>
             <div>
@@ -170,7 +174,7 @@ export default function BusinessInfo({ onClose, onSkip, onSaved, onboarding = fa
           <button type="button" className="biz-close" onClick={leave} title={leaveLabel} aria-label={leaveLabel}>
             <X size={19} strokeWidth={2}/>
           </button>
-        </header>
+        </header>}
 
         {loading ? (
           <div className="biz-loading">Loading&hellip;</div>
@@ -292,6 +296,22 @@ export default function BusinessInfo({ onClose, onSkip, onSaved, onboarding = fa
       </div>
     </div>
   );
+  if (!page) return form;
+  return (
+    <>
+      <section className="pw-hero">
+        <div className="pw-hero-glow" />
+        <div className="pw-hero-inner">
+          <div>
+            <div className="pw-eyebrow">Business information</div>
+            <h1>Your company details</h1>
+            <p>Your name, address, contact details and logo, saved to your account. They go on your drawings and quotes.</p>
+          </div>
+        </div>
+      </section>
+      {form}
+    </>
+  );
 }
 
 const CSS = `
@@ -303,6 +323,10 @@ const CSS = `
 .pw-biz *{box-sizing:border-box; margin:0; padding:0}
 html.dark .pw-biz{--paper:#0E141B; --surface:#16202B; --line:#263441; --ink:#E7EDF3; --ink-2:#C3CEDA; --muted:#8B99A8}
 
+/* The page: inside the app's frame (components/shell/AppFrame.jsx), which
+   scrolls; the form in a column under the header. */
+.pw-biz.is-page{position:static; inset:auto; z-index:auto; overflow:visible; padding:0; background:none}
+.pw-biz.is-page .biz-sheet{max-width:760px; margin:0}
 .pw-biz .biz-sheet{max-width:620px; margin:0 auto; background:var(--surface); border:1px solid var(--line); border-radius:18px; overflow:hidden}
 .pw-biz .biz-head{display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:20px 22px; border-bottom:1px solid var(--line)}
 .pw-biz .biz-head-l{display:flex; align-items:center; gap:13px}

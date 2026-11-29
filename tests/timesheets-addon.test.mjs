@@ -50,15 +50,16 @@ test("nothing switches the add-on on automatically", () => {
 });
 
 test("the dashboard rail shows Timesheets only with the add-on", () => {
-  // One Timesheets item, drawn only when the add-on is on. (Either rail: a
-  // plain item, or the newer RailItem.)
+  // One Timesheets item in the shared rail (components/shell/AppRail.jsx),
+  // drawn only when the add-on is on (or on the Timesheets page itself).
+  const rail = read("components/shell/AppRail.jsx");
+  assert.equal([...rail.matchAll(/name: "Timesheets"/g)].length, 1);
+  assert.match(rail, /it\.key !== "timesheets" \|\| timesheets \|\| current === "timesheets"/);
   const home = read("components/HomeScreen.jsx");
-  const items = [...home.matchAll(/(?:title|name)="Timesheets"/g)];
-  assert.equal(items.length, 1);
-  assert.match(home, /timesheets\.status === "on" && <(?:div className="navitem" title|RailItem name)="Timesheets"/);
-  // The Timesheets page's own rail is only drawn once the add-on is on.
+  assert.match(home, /<AppRail current="dashboard" timesheets=\{timesheets\.status === "on"\}/);
+  // The Timesheets page's rail is only drawn once the add-on is on.
   const ts = read("components/timesheets/TimesheetsHome.jsx");
-  assert.ok(ts.indexOf('if (access.status !== "on") return <AddonOnly') < ts.indexOf('<aside className="ts-rail">'));
+  assert.ok(ts.indexOf('if (access.status !== "on") return <AddonOnly') < ts.indexOf('<AppRail current="timesheets"'));
 });
 
 test("a worker's login only ever gets their own timesheet screen", () => {

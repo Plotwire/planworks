@@ -132,12 +132,23 @@ export default function SymbolLibrary({ onClose, modal = false }) {
     error: "Couldn’t save. Your ticks are still here.",
   }[status];
 
+  // Saving, saved, or couldn't save (with Try again).
+  const statusEl = (
+    <span className={"lib-status" + (status === "error" ? " is-error" : "")} aria-live="polite">
+      {statusText}
+      {status === "error" && <button type="button" className="lib-link" onClick={flush}>Try again</button>}
+    </span>
+  );
+
+  // Two ways in: the page (app/symbols, in the app's frame with the rail --
+  // the standard header above, the card filling the width), or a box over a
+  // drawing (modal), with its own title and a close button.
   const body = (
-    <div className={"pw-lib" + (modal ? " is-modal" : "")} role={modal ? "dialog" : undefined} aria-modal={modal || undefined} aria-label="Symbol library"
+    <div className={"pw-lib" + (modal ? " is-modal" : " is-page")} role={modal ? "dialog" : undefined} aria-modal={modal || undefined} aria-label="Symbol library"
          onMouseDown={modal && onClose ? (e) => { if (e.target === e.currentTarget) onClose(); } : undefined}>
       <style>{CSS}</style>
       <div className="lib-sheet">
-        <header className="lib-head">
+        {modal && <header className="lib-head">
           <div className="lib-head-l">
             <span className="lib-ic"><Shapes size={19} strokeWidth={1.8}/></span>
             <div>
@@ -146,17 +157,14 @@ export default function SymbolLibrary({ onClose, modal = false }) {
             </div>
           </div>
           <div className="lib-head-r">
-            <span className={"lib-status" + (status === "error" ? " is-error" : "")} aria-live="polite">
-              {statusText}
-              {status === "error" && <button type="button" className="lib-link" onClick={flush}>Try again</button>}
-            </span>
+            {statusEl}
             {onClose && (
               <button type="button" className="lib-close" onClick={onClose} title={modal ? "Back to the drawing" : "Back to dashboard"} aria-label={modal ? "Back to the drawing" : "Back to dashboard"}>
                 <X size={19} strokeWidth={2}/>
               </button>
             )}
           </div>
-        </header>
+        </header>}
 
         <div className="lib-tools">
           <label className="lib-search">
@@ -165,6 +173,7 @@ export default function SymbolLibrary({ onClose, modal = false }) {
             {query && <button type="button" onClick={() => setQuery("")} aria-label="Clear search"><X size={14}/></button>}
           </label>
           <span className="lib-count"><b>{ticked}</b> of {offered.length} ticked</span>
+          {!modal && statusEl}
         </div>
 
         <div className="lib-presets">
@@ -244,7 +253,22 @@ export default function SymbolLibrary({ onClose, modal = false }) {
       </div>
     </div>
   );
-  return body;
+  if (modal) return body;
+  return (
+    <>
+      <section className="pw-hero">
+        <div className="pw-hero-glow" />
+        <div className="pw-hero-inner">
+          <div>
+            <div className="pw-eyebrow">Symbol library</div>
+            <h1>Your symbols</h1>
+            <p>Tick the symbols you want in the drawing editor. A symbol already on a drawing always shows, prints and counts, ticked or not.</p>
+          </div>
+        </div>
+      </section>
+      {body}
+    </>
+  );
 }
 
 const CSS = `
@@ -254,6 +278,11 @@ const CSS = `
   background:var(--paper); color:var(--ink);
   font-family:var(--font-inter),system-ui,sans-serif; -webkit-font-smoothing:antialiased}
 .pw-lib.is-modal{z-index:80; background:rgba(10,20,25,.55); padding:24px 16px}
+/* The page: inside the app's frame (components/shell/AppFrame.jsx), which
+   scrolls; the card fills the width. */
+.pw-lib.is-page{position:static; inset:auto; z-index:auto; overflow:visible; padding:0; background:none}
+.pw-lib.is-page .lib-sheet{max-width:none}
+.pw-lib.is-page .lib-status{margin-left:auto}
 .pw-lib *{box-sizing:border-box}
 html.dark .pw-lib{--paper:#0E141B; --surface:#16202B; --line:#263441; --ink:#E7EDF3; --ink-2:#C3CEDA; --muted:#8B99A8; --on:#123039}
 html.dark .pw-lib.is-modal{background:rgba(0,0,0,.6)}
