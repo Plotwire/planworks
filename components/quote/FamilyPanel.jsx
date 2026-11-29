@@ -1,257 +1,323 @@
 "use client";
 
 import React, { useState } from "react";
+import { Plus, X } from "lucide-react";
 import {
-  FAMILIES, BOX_MATERIALS, BOX_GANGS, BOX_DEPTHS, SETTINGS, settingValue, valueOf, badPrice,
-  familyLineRows, backBoxAccessories,
+  FAMILIES, FINISHES, DEFAULT_FINISH, BOX_GANGS, BOX_DEPTHS, BOX_MATERIALS, DEFAULT_MATERIAL, PRESET_BOX_TYPES,
+  badPrice, familyRows, backBoxRows, partsOf, priceValue, pricePatch, boxKey, boxLabel, parseBoxKey,
 } from "@/lib/quoteFamilies";
-import { findSymbol, SYMBOL_META } from "@/lib/symbols.jsx";
 
 /* ============================================================================
- * FAMILY PANEL -- a family line opened up (lib/quoteFamilies.js): on the
- * Quote screen (components/SheetParts BillOfQuantities) and on the Presets
- * page (BoqTemplateEditor, presets).
- *   - What's counted: each version drawn, with its count (a count can be typed
- *     for this quote; clear it to use the drawing's again) and its price.
- *   - Prices: one price each, and a price for any version that costs more or
- *     less (blank = the one price).
- *   - The dropdowns: a priced one can add "+£ each" for each choice; the rest
- *     only print. Finish (and the back box material) follow the whole quote
- *     unless the line picks its own.
- *   - Back boxes: each accessory's box size, changeable.
- * The drawing is never changed here, and nothing is chosen for the user: the
- * dropdowns start blank (or on the quote's setting) and only print or price
- * what's picked.
+ * FAMILY PANEL -- a family line opened up (lib/quoteFamilies.js).
+ * On the Quote screen (components/SheetParts BillOfQuantities):
+ *   - only what's drawn: one row per type ("Double x4"), with its price each;
+ *     labels that don't change the price in brackets ("2 left, 2 right");
+ *   - accessories: a Finish on each row (White unless changed), and Split to
+ *     share the row's count across finishes, each with its own price;
+ *   - "+ Add type" for a type that isn't drawn (rare), with a count;
+ *   - Back boxes: a list by box type, counted from the accessories drawn;
+ *     each row's type and count can be changed, and rows added.
+ * On the Presets page (BoqTemplateEditor, presets): every type with its price,
+ * and a price for a type in a finish if wanted.
+ * Plotwire never chooses: it counts what's drawn and prices what's typed.
  * ========================================================================= */
 
 const gbp = (n) => "£" + (Number(n) || 0).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const nameOf = (id) => {
-  const s = findSymbol(id);
-  return { name: (s && s.name) || SYMBOL_META[id]?.description || id, code: (s && s.code) || "" };
-};
 const inp = "bg-pw-surface ring-1 ring-pw-line rounded-md px-1.5 py-1 outline-none focus:ring-2 focus:ring-[#3FB7C9]/50 text-pw-ink";
 const sel = "h-7 max-w-full rounded-md bg-pw-surface ring-1 ring-pw-line px-1.5 text-[12px] text-pw-ink outline-none focus:ring-2 focus:ring-[#3FB7C9]/50";
-const head = "text-[9px] uppercase tracking-wider text-[#22808F] dark:text-pw-teal font-semibold";
+const link = "inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#22808F] dark:text-pw-teal hover:underline";
+const th = "py-1 pr-2 text-left text-[9px] uppercase tracking-wider text-pw-muted font-semibold";
+const NAMED = FINISHES.filter((f) => f.key !== "other");
 
-function PriceBox({ value, onChange, label, placeholder = "—", width = "w-16" }) {
+function PriceBox({ value, onChange, label, placeholder = "—" }) {
   const bad = badPrice(value);
   return (
     <span className="inline-flex items-center gap-0.5">
       <span className="text-pw-muted text-[11px]">&pound;</span>
       <input inputMode="decimal" value={value ?? ""} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder}
         title={bad ? "Not a number, so it counts as no price" : undefined}
-        className={`${inp} ${width} text-[12px] text-right tabular-nums${bad ? " ring-amber-400 bg-amber-50 dark:bg-amber-900/30" : ""}`} />
+        className={`${inp} w-20 text-[12px] text-right tabular-nums${bad ? " ring-amber-400 bg-amber-50 dark:bg-amber-900/30" : ""}`} />
     </span>
   );
 }
-
-function CountBox({ value, drawn, onChange, label }) {
-  const typed = String(value ?? "").trim() !== "";
+function CountBox({ value, onChange, label, placeholder = "" }) {
   return (
-    <input inputMode="numeric" value={value ?? ""} onChange={(e) => onChange(e.target.value)} placeholder={String(drawn)} aria-label={label}
-      title={typed ? `Typed for this quote (the drawing has ${drawn}). Clear it to use the drawing's count.` : `Counted from the drawing: ${drawn}. Type to change it for this quote.`}
-      className={`${inp} w-14 text-[12px] text-right tabular-nums${typed ? " italic" : ""}`} />
+    <input inputMode="numeric" value={value ?? ""} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder}
+      className={`${inp} w-12 text-[12px] text-right tabular-nums`} />
   );
 }
+const IconX = ({ onClick, label }) => (
+  <button type="button" onClick={onClick} aria-label={label} title={label} className="p-1 text-pw-muted-2 hover:text-red-500"><X size={13} /></button>
+);
 
-export default function FamilyPanel({ line, boq = null, settings = null, onChange, presets = false }) {
+export default function FamilyPanel({ line, boq = null, onChange, presets = false }) {
   const def = FAMILIES[line.family];
-  const [allVersions, setAllVersions] = useState(false);
   if (!def) return null;
-  const quoteSettings = settings || (boq && boq.settings) || {};
-  const patchIn = (field, key, v) => onChange({ [field]: { ...(line[field] || {}), [key]: v } });
-  const setOptRate = (opt, val, v) => onChange({ optRates: { ...(line.optRates || {}), [opt]: { ...((line.optRates || {})[opt] || {}), [val]: v } } });
-  const rows = !presets && boq ? familyLineRows(boq, line) : [];
-  const shownRows = def.computed || allVersions ? rows : rows.filter((r) => r.drawn > 0 || r.typed);
-  const hiddenRows = rows.length - shownRows.length;
-  const settingLabel = (key) => {
-    const s = SETTINGS.find((x) => x.key === key);
-    const v = s && s.values.find((x) => x.key === settingValue(quoteSettings, key));
-    return v ? v.label : "";
-  };
-
+  const counts = (boq && boq.counts) || {};
   return (
-    <div className="rounded-lg bg-pw-paper ring-1 ring-pw-line px-3 py-3 my-1 text-[12px] text-pw-ink-2 flex flex-col gap-3" data-family-panel={line.family}>
-      {/* What's counted (the Quote screen only) */}
-      {!presets && (
-        <div>
-          <div className={head}>{def.computed ? "Back boxes counted from the drawing" : "Counted from the drawing"}</div>
-          {shownRows.length === 0 ? (
-            <p className="mt-1 text-pw-muted">
-              {def.computed ? "No accessories that sit in a back box are drawn yet." : "None drawn yet."}
-            </p>
-          ) : (
-            <table className="mt-1 w-full border-collapse">
-              <thead>
-                <tr className="text-left text-pw-muted text-[9px] uppercase tracking-wider">
-                  <th className="py-1 pr-2 font-semibold">{def.computed ? "Size" : "Version"}</th>
-                  <th className="py-1 pr-2 font-semibold text-right w-16">Drawn</th>
-                  <th className="py-1 pr-2 font-semibold text-right w-16">Qty</th>
-                  <th className="py-1 pr-2 font-semibold text-right w-20">Each</th>
-                  <th className="py-1 font-semibold text-right w-20">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shownRows.map((r) => {
-                  const who = def.computed ? null : nameOf(r.key);
-                  return (
-                    <tr key={r.key} className={`border-t border-pw-line-2${r.qty === 0 ? " text-pw-muted" : ""}`}>
-                      <td className="py-1 pr-2">
-                        {def.computed ? <span>{r.size} <span className="text-pw-muted">{r.material.toLowerCase()}</span></span>
-                          : <span><span className="font-medium text-pw-ink">{r.label}</span> <span className="text-pw-muted text-[10.5px]">{who.code}</span></span>}
-                      </td>
-                      <td className="py-1 pr-2 text-right tabular-nums">{r.drawn}</td>
-                      <td className="py-1 pr-2 text-right">
-                        <CountBox value={(line.typed || {})[r.key]} drawn={r.drawn} label={`Quantity of ${def.computed ? r.size : r.label}`}
-                          onChange={(v) => patchIn("typed", r.key, v)} />
-                      </td>
-                      <td className="py-1 pr-2 text-right tabular-nums">{gbp(r.rate)}</td>
-                      <td className="py-1 text-right tabular-nums font-semibold text-pw-ink">{gbp(r.qty * r.rate)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-          {!def.computed && (hiddenRows > 0 || allVersions) && (
-            <button type="button" onClick={() => setAllVersions((o) => !o)} className="mt-1 text-[11px] font-semibold text-[#22808F] dark:text-pw-teal hover:underline">
-              {allVersions ? "Show only what's drawn" : `Add a count for a version not drawn (${hiddenRows} more)`}
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Prices */}
-      <div>
-        <div className={head}>Prices</div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-          <label className="inline-flex items-center gap-1.5">
-            <span className="font-medium text-pw-ink">Price each</span>
-            <PriceBox value={line.rate} onChange={(v) => onChange({ rate: v })} label={`Price each for ${line.item}`} width="w-20" />
-          </label>
-          {def.variants.length === 0 ? (
-            <span className="text-pw-muted">One price for every version. The dropdowns below only print.</span>
-          ) : (
-            <span className="text-pw-muted">A version left blank takes this price.</span>
-          )}
-        </div>
-        {def.variants.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
-            {def.variants.map((v) => (
-              <label key={v.key} className="inline-flex items-center gap-1.5">
-                <span>{v.label}</span>
-                <PriceBox value={(line.prices || {})[v.key]} onChange={(x) => patchIn("prices", v.key, x)} label={`Price for ${v.label}`} placeholder="same" />
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Dropdowns */}
-      {def.options.length > 0 && (
-        <div>
-          <div className={head}>Options</div>
-          <div className="mt-1 flex flex-col gap-2">
-            {def.options.map((opt) => {
-              const own = (line.opts || {})[opt.key] || "";
-              const rates = (line.optRates || {})[opt.key] || {};
-              return (
-                <div key={opt.key} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <span className="w-28 shrink-0 font-medium text-pw-ink">{opt.label}</span>
-                  {!opt.perRow && (
-                    <select value={own && valueOf(opt, own) ? own : ""} onChange={(e) => patchIn("opts", opt.key, e.target.value)} aria-label={opt.label} className={sel}>
-                      <option value="">{opt.global ? `Whole quote (${settingLabel(opt.global)})` : "— not stated"}</option>
-                      {opt.values.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
-                    </select>
-                  )}
-                  {opt.priced ? (
-                    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="text-pw-muted">+&pound; each{opt.appliesTo ? ` (only on: ${opt.appliesTo.map((k) => def.variants.find((v) => v.key === k)?.label).join(", ")})` : ""}:</span>
-                      {opt.values.map((v) => (
-                        <label key={v.key} className="inline-flex items-center gap-1">
-                          <span className="text-[11px]">{v.label}</span>
-                          <PriceBox value={rates[v.key]} onChange={(x) => setOptRate(opt.key, v.key, x)} label={`Extra each for ${opt.label} ${v.label}`} width="w-14" />
-                        </label>
-                      ))}
-                    </span>
-                  ) : (
-                    <span className="text-pw-muted text-[11px]">Label only: printed on the quote, no change to the price.</span>
-                  )}
-                </div>
-              );
-            })}
-            {def.boxes && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="w-28 shrink-0 font-medium text-pw-ink">Back boxes</span>
-                <select value={(line.opts || {}).box || ""} onChange={(e) => patchIn("opts", "box", e.target.value)} aria-label="Back box material for this line" className={sel}>
-                  <option value="">{`Whole quote (${settingLabel("boxMaterial")})`}</option>
-                  {BOX_MATERIALS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-                </select>
-                <span className="text-pw-muted text-[11px]">The material of this line&rsquo;s boxes on the Back boxes line.</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Back boxes: each accessory's box (the Quote screen only) */}
-      {def.computed && !presets && <BoxSizes boq={boq} line={line} onChange={onChange} />}
-
-      {/* Note */}
-      <label className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="w-28 shrink-0 font-medium text-pw-ink">Note</span>
-        <input value={line.note || ""} onChange={(e) => onChange({ note: e.target.value })} placeholder="Range, brand or anything else (printed after the breakdown)"
-          aria-label={`Note for ${line.item}`} className={`${inp} flex-1 min-w-[200px] text-[12px]`} />
-      </label>
+    <div className="rounded-lg bg-pw-paper ring-1 ring-pw-line px-3 py-2.5 my-1 text-[12px] text-pw-ink-2" data-family-panel={line.family}>
+      {def.computed
+        ? (presets ? <PresetBoxes line={line} onChange={onChange} /> : <QuoteBoxes line={line} counts={counts} onChange={onChange} />)
+        : (presets ? <PresetTypes line={line} def={def} onChange={onChange} /> : <QuoteRows line={line} def={def} counts={counts} onChange={onChange} />)}
     </div>
   );
 }
 
-// Each accessory drawn that sits in a box: its gang and depth start at the
-// usual ones and can be changed (or set to no box) for this quote.
-function BoxSizes({ boq, line, onChange }) {
-  const list = backBoxAccessories(boq);
-  if (!list.length) return null;
-  const setBox = (id, patch, usual) => {
-    const now = { ...((line.boxes || {})[id] || {}), ...patch };
-    const same = (now.g == null || Number(now.g) === usual.g) && (now.d == null || String(now.d) === usual.d);
-    const boxes = { ...(line.boxes || {}) };
-    if (same) delete boxes[id]; else boxes[id] = now;
-    onChange({ boxes });
+// ---- The Quote screen: only what's drawn ------------------------------------------
+function QuoteRows({ line, def, counts, onChange }) {
+  const [adding, setAdding] = useState(false);
+  const rows = familyRows(line, counts);
+  const shown = new Set(rows.map((r) => r.t));
+  const addable = def.types.filter((t) => !shown.has(t.key));
+  const setParts = (t, parts) => onChange({ rows: { ...(line.rows || {}), [t]: { parts } } });
+  const split = (t) => {
+    const parts = partsOf(line, t);
+    const used = new Set(parts.map((p) => p.finish));
+    const next = NAMED.find((f) => !used.has(f.key)) || NAMED[1];
+    setParts(t, [...parts, { finish: next.key, qty: "1" }]);
+  };
+  const editPart = (t, i, patch) => setParts(t, partsOf(line, t).map((p, k) => (k === i ? { ...p, ...patch } : p)));
+  const dropPart = (t, i) => setParts(t, partsOf(line, t).filter((_, k) => k !== i));
+  const addType = (t) => {
+    if (!t) return;
+    onChange({ added: [...(line.added || []), t], typed: { ...(line.typed || {}), [t]: "1" } });
+    setAdding(false);
+  };
+  const removeAdded = (t) => {
+    const { [t]: _a, ...typed } = line.typed || {};
+    const { [t]: _b, ...rowsLeft } = line.rows || {};
+    onChange({ added: (line.added || []).filter((x) => x !== t), typed, rows: rowsLeft });
   };
   return (
     <div>
-      <div className={head}>Box for each accessory</div>
-      <p className="mt-0.5 text-[11px] text-pw-muted">Starts at the usual box for each one. Change any to suit this job.</p>
-      <table className="mt-1 w-full border-collapse">
-        <tbody>
-          {list.map((a) => {
-            const who = nameOf(a.id);
-            const changed = a.g !== a.usual.g || a.d !== a.usual.d;
-            const mat = BOX_MATERIALS.find((m) => m.key === a.m);
-            return (
-              <tr key={a.id} className="border-t border-pw-line-2">
-                <td className="py-1 pr-2"><span className="font-medium text-pw-ink">{who.name}</span> <span className="text-pw-muted text-[10.5px]">{who.code}</span> <span className="text-pw-muted">&times;{a.qty}</span></td>
-                <td className="py-1 pr-2 whitespace-nowrap">
-                  <select value={a.g} onChange={(e) => setBox(a.id, { g: Number(e.target.value) }, a.usual)} aria-label={`Back box gang for ${who.name}`} className={sel}>
-                    <option value={0}>No box</option>
-                    {BOX_GANGS.map((g) => <option key={g} value={g}>{g}G</option>)}
-                  </select>{" "}
-                  <select value={a.d} onChange={(e) => setBox(a.id, { d: e.target.value }, a.usual)} disabled={!a.g} aria-label={`Back box depth for ${who.name}`} className={sel}>
-                    {BOX_DEPTHS.map((d) => <option key={d} value={d}>{d}mm</option>)}
-                  </select>
+      {rows.length === 0 ? (
+        <p className="py-1 text-pw-muted">None drawn yet.</p>
+      ) : (
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className={th}>Type</th>
+              {def.finish && <th className={th}>Finish</th>}
+              <th className={`${th} text-right`}>Price each</th>
+              <th className={`${th} text-right w-20`}>Total</th>
+              <th className="w-16"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => r.parts.map((p, i) => (
+              <tr key={`${r.t}-${i}`} className={i === 0 ? "border-t border-pw-line-2" : ""} data-family-row={r.t}>
+                <td className="py-1 pr-2 align-middle">
+                  {i === 0 ? (
+                    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                      <span className="font-medium text-pw-ink">{r.label}</span>
+                      {r.added
+                        ? <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(line.typed || {})[r.t]} onChange={(v) => onChange({ typed: { ...(line.typed || {}), [r.t]: v } })} label={`How many ${r.label}`} /></span>
+                        : <span className="tabular-nums text-pw-ink">&times;{r.count}</span>}
+                      {r.type.sub && r.subs.length > 0 && <span className="text-pw-muted text-[11px]">({r.subs.join(", ")})</span>}
+                    </span>
+                  ) : <span className="pl-3 text-pw-muted" aria-hidden="true">&#8627;</span>}
                 </td>
-                <td className="py-1 pr-2 text-pw-muted text-[11px]">{a.g ? (mat ? mat.label : a.m) : ""}</td>
-                <td className="py-1 text-right text-[11px]">
-                  {changed
-                    ? <button type="button" onClick={() => onChange({ boxes: Object.fromEntries(Object.entries(line.boxes || {}).filter(([k]) => k !== a.id)) })} className="font-semibold text-[#22808F] dark:text-pw-teal hover:underline">Usual ({a.usual.g}G {a.usual.d}mm)</button>
-                    : <span className="text-pw-muted">usual</span>}
+                {def.finish && (
+                  <td className="py-1 pr-2 align-middle">
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <select value={FINISHES.some((f) => f.key === p.finish) ? p.finish : DEFAULT_FINISH} onChange={(e) => editPart(r.t, i, { finish: e.target.value })}
+                        aria-label={`Finish for ${r.label}`} className={sel}>
+                        {FINISHES.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                      </select>
+                      {p.finish === "other" && (
+                        <input value={p.other || ""} onChange={(e) => editPart(r.t, i, { other: e.target.value })} placeholder="Finish name" aria-label="Finish name"
+                          className={`${inp} w-28 text-[12px]`} />
+                      )}
+                      {r.parts.length > 1 && (i === 0
+                        ? <span className="text-pw-muted tabular-nums" title={`The rest of the ${r.count}`}>&times;{p.qty}</span>
+                        : <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(partsOf(line, r.t)[i] || {}).qty} onChange={(v) => editPart(r.t, i, { qty: v })} label={`How many in ${p.finishName}`} /></span>)}
+                    </span>
+                  </td>
+                )}
+                <td className="py-1 pr-2 text-right align-middle">
+                  <PriceBox value={priceValue(line, r.t, p)} onChange={(v) => onChange(pricePatch(line, r.t, p, v))}
+                    label={`Price each for ${r.label}${p.finishKey !== DEFAULT_FINISH ? `, ${p.finishName}` : ""}`}
+                    placeholder={p.finishKey !== DEFAULT_FINISH && r.parts[0].rate ? gbp(r.parts[0].rate).slice(1) : "—"} />
+                </td>
+                <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink align-middle">{gbp(p.qty * p.rate)}</td>
+                <td className="py-1 text-right align-middle whitespace-nowrap">
+                  {i === 0 && def.finish && <button type="button" onClick={() => split(r.t)} className={link} title="Share this row across finishes">Split</button>}
+                  {i > 0 && <IconX onClick={() => dropPart(r.t, i)} label={`Remove ${p.finishName}`} />}
+                  {i === 0 && r.added && <IconX onClick={() => removeAdded(r.t)} label={`Remove ${r.label}`} />}
                 </td>
               </tr>
-            );
-          })}
+            )))}
+          </tbody>
+        </table>
+      )}
+      {addable.length > 0 && (
+        <div className="mt-1.5">
+          {adding ? (
+            <select autoFocus defaultValue="" onChange={(e) => addType(e.target.value)} onBlur={() => setAdding(false)} aria-label="Add a type that isn't drawn" className={sel}>
+              <option value="" disabled>Choose a type&hellip;</option>
+              {addable.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          ) : (
+            <button type="button" onClick={() => setAdding(true)} className={link}><Plus size={12} /> Add type</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The Back boxes line: a list by box type, counted from the accessories drawn.
+function BoxTypePick({ g, d, m, onPick, label }) {
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <select value={g} onChange={(e) => onPick({ g: Number(e.target.value) })} aria-label={`${label}: gang`} className={sel}>
+        {BOX_GANGS.map((x) => <option key={x} value={x}>{x}G</option>)}
+      </select>
+      <select value={d} onChange={(e) => onPick({ d: e.target.value })} aria-label={`${label}: depth`} className={sel}>
+        {BOX_DEPTHS.map((x) => <option key={x} value={x}>{x}mm</option>)}
+      </select>
+      <select value={m} onChange={(e) => onPick({ m: e.target.value })} aria-label={`${label}: material`} className={sel}>
+        {BOX_MATERIALS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+      </select>
+    </span>
+  );
+}
+
+function QuoteBoxes({ line, counts, onChange }) {
+  const rows = backBoxRows(line, counts);
+  const edits = line.boxEdits || {};
+  const editAuto = (id, patch) => onChange({ boxEdits: { ...edits, [id]: { ...(edits[id] || {}), ...patch } } });
+  const extra = line.boxExtra || [];
+  const editExtra = (id, patch) => onChange({ boxExtra: extra.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  const addRow = () => onChange({ boxExtra: [...extra, { id: `x${Date.now().toString(36)}`, g: 1, d: "35", m: DEFAULT_MATERIAL, qty: "1" }] });
+  return (
+    <div>
+      {rows.length === 0 ? (
+        <p className="py-1 text-pw-muted">No accessories that sit in a back box are drawn yet.</p>
+      ) : (
+        <table className="w-full border-collapse">
+          <thead>
+            <tr>
+              <th className={th}>Box</th>
+              <th className={`${th} text-right`}>Qty</th>
+              <th className={`${th} text-right`}>Price each</th>
+              <th className={`${th} text-right w-20`}>Total</th>
+              <th className="w-8"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-t border-pw-line-2" data-box-row={r.key}>
+                <td className="py-1 pr-2">
+                  <BoxTypePick g={r.g} d={r.d} m={r.m} label={r.label} onPick={(patch) => (r.auto ? editAuto(r.id, patch) : editExtra(r.id, patch))} />
+                </td>
+                <td className="py-1 pr-2 text-right">
+                  {r.auto
+                    ? <CountBox value={(edits[r.id] || {}).qty} onChange={(v) => editAuto(r.id, { qty: v })} placeholder={String(r.drawn)} label={`How many ${r.label}`} />
+                    : <CountBox value={(extra.find((x) => x.id === r.id) || {}).qty} onChange={(v) => editExtra(r.id, { qty: v })} label={`How many ${r.label}`} />}
+                </td>
+                <td className="py-1 pr-2 text-right">
+                  <PriceBox value={(line.prices || {})[r.key] ?? ""} onChange={(v) => onChange({ prices: { ...(line.prices || {}), [r.key]: v } })} label={`Price each for ${r.label}`} />
+                </td>
+                <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink">{gbp(r.qty * r.rate)}</td>
+                <td className="py-1 text-right">
+                  {!r.auto && <IconX onClick={() => onChange({ boxExtra: extra.filter((x) => x.id !== r.id) })} label={`Remove ${r.label}`} />}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+        <button type="button" onClick={addRow} className={link}><Plus size={12} /> Add type</button>
+        <span className="text-[11px] text-pw-muted">Counted from the accessories drawn, at their usual box. Change any box type or count to suit.</span>
+      </div>
+    </div>
+  );
+}
+
+// ---- The Presets page: every type, to set its price ------------------------------
+function PresetTypes({ line, def, onChange }) {
+  const fp = line.finishPrices || {};
+  const setFinishPrices = (t, byFinish) => onChange({ finishPrices: { ...fp, [t]: byFinish } });
+  const addFinish = (t) => {
+    const have = fp[t] || {};
+    const next = NAMED.find((f) => f.key !== DEFAULT_FINISH && !(f.key in have));
+    if (next) setFinishPrices(t, { ...have, [next.key]: "" });
+  };
+  const renameFinish = (t, from, to) => {
+    const entries = Object.entries(fp[t] || {}).map(([k, v]) => (k === from ? [to, v] : [k, v]));
+    setFinishPrices(t, Object.fromEntries(entries));
+  };
+  return (
+    <table className="w-full border-collapse">
+      <thead>
+        <tr><th className={th}>Type</th><th className={`${th} text-right`}>Price each</th><th className="w-28"></th></tr>
+      </thead>
+      <tbody>
+        {def.types.map((t) => (
+          <React.Fragment key={t.key}>
+            <tr className="border-t border-pw-line-2" data-family-row={t.key}>
+              <td className="py-1 pr-2 font-medium text-pw-ink">{t.label}{def.finish && <span className="font-normal text-pw-muted"> (White)</span>}</td>
+              <td className="py-1 pr-2 text-right">
+                <PriceBox value={(line.prices || {})[t.key] ?? ""} onChange={(v) => onChange({ prices: { ...(line.prices || {}), [t.key]: v } })} label={`Price each for ${t.label}`} />
+              </td>
+              <td className="py-1 text-right">
+                {def.finish && Object.keys(fp[t.key] || {}).length < NAMED.length - 1 && (
+                  <button type="button" onClick={() => addFinish(t.key)} className={link}><Plus size={12} /> Finish price</button>
+                )}
+              </td>
+            </tr>
+            {Object.entries(fp[t.key] || {}).map(([fk, v], i) => (
+              <tr key={`${t.key}-${i}`}>
+                <td className="py-1 pr-2 pl-3">
+                  <span className="text-pw-muted mr-1" aria-hidden="true">&#8627;</span>
+                  <select value={fk} onChange={(e) => renameFinish(t.key, fk, e.target.value)} aria-label={`Finish for ${t.label}`} className={sel}>
+                    {NAMED.filter((f) => f.key !== DEFAULT_FINISH && (f.key === fk || !(f.key in (fp[t.key] || {})))).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                  </select>
+                </td>
+                <td className="py-1 pr-2 text-right">
+                  <PriceBox value={v} onChange={(x) => setFinishPrices(t.key, { ...(fp[t.key] || {}), [fk]: x })} label={`Price each for ${t.label} in ${fk}`} />
+                </td>
+                <td className="py-1 text-right">
+                  <IconX onClick={() => setFinishPrices(t.key, Object.fromEntries(Object.entries(fp[t.key] || {}).filter(([k]) => k !== fk)))} label="Remove this finish price" />
+                </td>
+              </tr>
+            ))}
+          </React.Fragment>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function PresetBoxes({ line, onChange }) {
+  const [pick, setPick] = useState({ g: 1, d: "35", m: "dry" });
+  const prices = line.prices || {};
+  const keys = [...new Set([...PRESET_BOX_TYPES, ...Object.keys(prices).filter((k) => parseBoxKey(k))])];
+  const add = () => { const k = boxKey(pick.g, pick.d, pick.m); if (!(k in prices)) onChange({ prices: { ...prices, [k]: "" } }); };
+  return (
+    <div>
+      <table className="w-full border-collapse">
+        <thead><tr><th className={th}>Box</th><th className={`${th} text-right`}>Price each</th><th className="w-8"></th></tr></thead>
+        <tbody>
+          {keys.map((k) => (
+            <tr key={k} className="border-t border-pw-line-2" data-box-row={k}>
+              <td className="py-1 pr-2 font-medium text-pw-ink">{boxLabel(k)}</td>
+              <td className="py-1 pr-2 text-right">
+                <PriceBox value={prices[k] ?? ""} onChange={(v) => onChange({ prices: { ...prices, [k]: v } })} label={`Price each for ${boxLabel(k)}`} />
+              </td>
+              <td className="py-1 text-right">
+                {!PRESET_BOX_TYPES.includes(k) && <IconX onClick={() => onChange({ prices: Object.fromEntries(Object.entries(prices).filter(([x]) => x !== k)) })} label={`Remove ${boxLabel(k)}`} />}
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <BoxTypePick g={pick.g} d={pick.d} m={pick.m} label="New box type" onPick={(p) => setPick((x) => ({ ...x, ...p }))} />
+        <button type="button" onClick={add} className={link}><Plus size={12} /> Add type</button>
+      </div>
     </div>
   );
 }

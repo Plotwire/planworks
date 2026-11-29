@@ -90,6 +90,9 @@ test("the old links are kept word for word for old quotes", () => {
 });
 
 // ---- New quotes: grouped ----------------------------------------------------------
+// A family line changed as the open view would change it.
+const edit = (boq, key, patch) => FAM.applyFamilies({ ...boq, sections: boq.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === key ? { ...it, ...(typeof patch === "function" ? patch(it) : patch) } : it)) })) });
+
 test("a new quote is grouped: one line per family, with a breakdown", () => {
   const ids = [...times("em_exit_l", 2), ...times("em_exit_r", 3), "em_exit_u"];
   const boq = NOW.buildInitialBoq(drawing(ids), META, () => null, null, {});
@@ -100,22 +103,33 @@ test("a new quote is grouped: one line per family, with a breakdown", () => {
   assert.equal(exit.spec, "2 left, 3 right, 1 up");
   // No line of its own for each direction any more.
   assert.equal(all(boq).some((it) => it.fromDrawing && /exit/i.test(it.item)), false);
-  // Every family has its line, even when nothing is drawn yet.
+  // Every family has its line, even when nothing is drawn yet; no quote-wide settings.
   for (const f of FAM.FAMILY_LIST) assert.ok(fam(boq, f.key), f.key);
+  assert.equal("settings" in boq, false);
 });
 
-test("exit signs: one price for every direction; double-sided is the only priced version", () => {
-  const ids = [...times("em_exit_l", 2), "em_exit_r", ...times("em_exit_ds", 2)];
-  let boq = NOW.buildInitialBoq(drawing(ids), META, () => null, null, {});
-  const set = (patch) => { boq = FAM.applyFamilies({ ...boq, sections: boq.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === "exit" ? { ...it, ...patch } : it)) })) }); };
-  set({ rate: 40 });
-  assert.equal(OUT.lineTotal(fam(boq, "exit")), 5 * 40);
-  assert.equal(fam(boq, "exit").unit, 40);
-  set({ prices: { ds: 65 } });
+test("the open view lists only the types drawn, one row each; label-only versions are one row", () => {
+  const ids = [...times("sock_dso_ll", 3), "sock_dso_hl", "sock_sso_ll", "sock_dso_usb_ll", ...times("em_exit_l", 2), ...times("em_exit_r", 2), "em_exit_ds",
+    ...times("lt_downlight", 6), ...times("lt_downlight_ip", 2)];
+  const boq = NOW.buildInitialBoq(drawing(ids), META, () => null, null, {});
+  const rows = (k) => FAM.familyRows(fam(boq, k), boq.counts);
+  assert.deepEqual(rows("socket").map((r) => [r.label, r.count]), [["Single", 1], ["Double", 4], ["Double USB", 1]]);
+  assert.deepEqual(rows("exit").map((r) => [r.label, r.count, r.subs]), [["Exit signs", 4, ["2 left", "2 right"]], ["Double-sided", 1, []]]);
+  assert.deepEqual(rows("downlight").map((r) => [r.label, r.count, r.subs]), [["Downlights", 8, ["6 standard", "2 IP-rated"]]]);
+  assert.equal(fam(boq, "downlight").spec, "6 standard, 2 IP-rated");
+  assert.equal(fam(boq, "socket").spec, "1 single, 4 double, 1 double USB");
+  // A type not drawn isn't listed.
+  assert.equal(rows("socket").some((r) => r.t === "double_ups"), false);
+});
+
+test("exit signs: one price for every arrow; double-sided is its own row and price", () => {
+  let boq = NOW.buildInitialBoq(drawing([...times("em_exit_l", 2), "em_exit_r", ...times("em_exit_ds", 2)]), META, () => null, null, {});
+  boq = edit(boq, "exit", { prices: { sign: 40 } });
+  assert.equal(OUT.lineTotal(fam(boq, "exit")), 3 * 40);          // the double-sided signs have no price yet
+  boq = edit(boq, "exit", { prices: { sign: 40, ds: 65 } });
   assert.equal(OUT.lineTotal(fam(boq, "exit")), 3 * 40 + 2 * 65);
-  assert.equal(fam(boq, "exit").unit, null); // the versions differ
-  assert.deepEqual(FAM.FAMILIES.exit.variants.map((v) => v.key), ["ds"]);
-  assert.equal(FAM.FAMILIES.exit.options.every((o) => !o.priced), true); // the rest just print
+  assert.equal(fam(boq, "exit").unit, null);                     // two prices on the line
+  assert.equal(fam(boq, "exit").spec, "2 left, 1 right, 2 double-sided");
 });
 
 test("the template mistakes are fixed on grouped quotes", () => {
@@ -123,7 +137,7 @@ test("the template mistakes are fixed on grouped quotes", () => {
     "sw_pir_light", "sec_pir", "data_point", "data_ont"];
   const boq = NOW.buildInitialBoq(drawing(ids), META, () => null, null, {});
   assert.equal(fam(boq, "wp").qty, 2);                            // external sockets
-  assert.equal(fam(boq, "switch").spec.startsWith("1 × 1 gang 2-way, 1 intermediate"), true);
+  assert.equal(fam(boq, "switch").spec, "1 × 1 gang, 1 intermediate"); // 2-way and intermediate
   assert.equal(line(boq, /^Dimmer switch$/).qty, 2);
   assert.equal(line(boq, /^Pull cord switch$/).qty, 1);
   assert.equal(line(boq, /^Keycard switch$/).qty, 1);
@@ -135,89 +149,89 @@ test("the template mistakes are fixed on grouped quotes", () => {
   assert.equal(all(WAS.buildInitialBoq(drawing([]), META, () => null, null, {})).some((it) => it.item === "Round band"), true);
 });
 
-test("downlights: one price for all; IP, fire-rated, tilt and dimmable only print", () => {
-  let boq = NOW.buildInitialBoq(drawing([...times("lt_downlight", 6), ...times("lt_downlight_ip", 2), "lg_downlight_fr", "lg_gimbal"]), META, () => null, null, {});
-  boq = FAM.applyFamilies({ ...boq, sections: boq.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === "downlight"
-    ? { ...it, rate: 18, opts: { fire: "yes", ip: "ip65", tilt: "fixed", dim: "yes", colour: "warm" } } : it)) })) });
-  const dl = fam(boq, "downlight");
-  assert.equal(dl.qty, 10);
-  assert.equal(dl.unit, 18);
-  assert.equal(OUT.lineTotal(dl), 180);
-  assert.equal(dl.spec, "6 standard, 2 IP-rated, 1 fire-rated, 1 adjustable · fire-rated · IP65 · fixed · dimmable · Warm white");
-  assert.equal(FAM.FAMILIES.downlight.variants.length, 0);
-  assert.equal(FAM.FAMILIES.downlight.options.some((o) => o.priced), false);
+test("a finish on each row (White unless changed); Split shares a row across finishes, each with its own price", () => {
+  let boq = NOW.buildInitialBoq(drawing([...times("sock_dso_ll", 4), "sock_sso_ll"]), META, () => null, null, {});
+  boq = edit(boq, "socket", { prices: { double: 12, single: 9 } });
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 4 * 12 + 9);
+  // The whole double row in black nickel, at its own price.
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "black_nickel" }] } }, finishPrices: { double: { black_nickel: 16 } } });
+  assert.equal(fam(boq, "socket").spec, "1 single, 4 double in black nickel");
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 4 * 16 + 9);
+  // Split: 3 White, 1 Brushed chrome (no price of its own yet: the White one).
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "white" }, { finish: "brushed_chrome", qty: "1" }] } } });
+  let rows = FAM.familyRows(fam(boq, "socket"), boq.counts);
+  assert.deepEqual(rows.find((r) => r.t === "double").parts.map((p) => [p.finishName, p.qty, p.rate]), [["White", 3, 12], ["Brushed chrome", 1, 12]]);
+  assert.equal(fam(boq, "socket").spec, "1 single, 4 double (3 white, 1 brushed chrome)");
+  boq = edit(boq, "socket", (it) => FAM.pricePatch(it, "double", { finish: "brushed_chrome" }, "15"));
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 3 * 12 + 15 + 9);
+  // Other: a finish typed by hand.
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "white" }, { finish: "other", other: "Satin brass", qty: "2" }] } } });
+  assert.equal(fam(boq, "socket").spec, "1 single, 4 double (2 white, 2 satin brass)");
+  // Not on families that have no finish (exit signs, downlights...).
+  assert.equal(FAM.FAMILIES.exit.finish, false);
+  assert.equal(FAM.FAMILIES.downlight.finish, false);
 });
 
-test("sockets: a price per version, priced picks add '+£ each', labels print, Finish follows the quote unless the line picks its own", () => {
-  let boq = NOW.buildInitialBoq(drawing([...times("sock_dso_ll", 8), ...times("sock_sso_ll", 4), ...times("sock_dso_usb_ll", 2), "pw_dso_clean"]), META, () => null, null, {});
-  const edit = (fn) => { boq = FAM.applyFamilies(fn(boq)); };
-  const onSockets = (patch) => edit((b) => ({ ...b, sections: b.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === "socket" ? { ...it, ...patch } : it)) })) }));
-  onSockets({ rate: 9, prices: { double: 12, double_usb: 20, double_ce: 15 } });
-  let s = fam(boq, "socket");
-  assert.equal(OUT.lineTotal(s), 8 * 12 + 4 * 9 + 2 * 20 + 15);
-  assert.equal(s.spec, "4 single, 8 double, 2 double with USB, 1 double clean earth · White plastic");
-  // USB type: +£ on the USB sockets only.
-  onSockets({ opts: { usb: "ac" }, optRates: { usb: { ac: 3 } } });
-  s = fam(boq, "socket");
-  assert.equal(OUT.lineTotal(s), 8 * 12 + 4 * 9 + 2 * 23 + 15);
-  assert.match(s.spec, /White plastic · USB-A \+ C$/);
-  // The quote's Finish: brushed steel, +£4 each on this line.
-  edit((b) => ({ ...b, settings: { ...b.settings, finish: "brushed_steel" } }));
-  onSockets({ optRates: { usb: { ac: 3 }, finish: { brushed_steel: 4 } } });
-  s = fam(boq, "socket");
-  assert.equal(OUT.lineTotal(s), 8 * 16 + 4 * 13 + 2 * 27 + 19);
-  assert.match(s.spec, /Brushed steel/);
-  // The line's own pick beats the quote's.
-  onSockets({ opts: { usb: "ac", finish: "white" } });
-  assert.match(fam(boq, "socket").spec, /White plastic/);
-  assert.match(fam(boq, "switch").spec || "Brushed steel", /Brushed steel/);
+test("+ Add type: a type that isn't drawn, with a typed count", () => {
+  let boq = NOW.buildInitialBoq(drawing(["sock_dso_ll"]), META, () => null, null, {});
+  boq = edit(boq, "socket", { added: ["double_ups"], typed: { double_ups: "2" }, prices: { double: 12, double_ups: 30 } });
+  const rows = FAM.familyRows(fam(boq, "socket"), boq.counts);
+  assert.deepEqual(rows.map((r) => [r.label, r.count, r.added]), [["Double", 1, false], ["Double UPS", 2, true]]);
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 12 + 60);
+  // Not a drawing count: Refresh from drawing leaves it.
+  assert.equal(NOW.hasTypedDrawingQtys(boq), false);
+  const d = drawing(["sock_dso_ll"]);
+  assert.equal(fam(NOW.reconcileBoq(boq, d, META, () => null, { overrideTyped: true }), "socket").qty, 3);
 });
 
 test("the client quote: one row per family; mixed prices show in the description only when unit prices are shown", () => {
   let boq = NOW.buildInitialBoq(drawing([...times("sock_dso_ll", 3), "sock_sso_ll"]), META, () => null, null, {});
-  boq = FAM.applyFamilies({ ...boq, sections: boq.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === "socket" ? { ...it, rate: 10, prices: { double: 12 } } : it)) })) });
+  boq = edit(boq, "socket", { prices: { single: 10, double: 12 } });
   const full = OUT.quoteDoc({ ...boq, quote: { show: OUT.PRESET_SHOW.full } });
   const row = full.sections.flatMap((s) => s.rows).find((r) => r.item === "Socket outlets");
   assert.equal(row.qty, "4");
   assert.equal(row.rate, null);
   assert.equal(row.total, 46);
-  assert.equal(row.spec, "1 single @ £10.00, 3 double @ £12.00 · White plastic");
+  assert.equal(row.spec, "1 single @ £10.00, 3 double @ £12.00");
   const lineTotalsOnly = OUT.quoteDoc({ ...boq, quote: { show: OUT.PRESET_SHOW.lineTotals } });
-  const row2 = lineTotalsOnly.sections.flatMap((s) => s.rows).find((r) => r.item === "Socket outlets");
-  assert.equal(row2.spec, "1 single, 3 double · White plastic"); // no unit prices leak
+  assert.equal(lineTotalsOnly.sections.flatMap((s) => s.rows).find((r) => r.item === "Socket outlets").spec, "1 single, 3 double");
+  // One price: in the Unit price column, as any line.
+  const one = edit(boq, "socket", { prices: { single: 12, double: 12 } });
+  const r1 = OUT.quoteDoc({ ...one, quote: { show: OUT.PRESET_SHOW.full } }).sections.flatMap((s) => s.rows).find((r) => r.item === "Socket outlets");
+  assert.equal(r1.rate, 12); assert.equal(r1.spec, "1 single, 3 double");
   // The materials list: the breakdown, no prices.
-  const mat = OUT.materialsDoc(boq);
-  assert.equal(mat.sections.flatMap((s) => s.rows).find((r) => r.item === "Socket outlets").spec, "1 single, 3 double · White plastic");
+  assert.equal(OUT.materialsDoc(boq).sections.flatMap((s) => s.rows).find((r) => r.item === "Socket outlets").spec, "1 single, 3 double");
   assert.equal(OUT.boqTotals(boq).net, 46);
 });
 
-test("back boxes: counted from the accessories drawn; material from the quote or the line; sizes can be changed", () => {
-  const ids = [...times("sock_dso_ll", 4), ...times("sock_sso_ll", 2), ...times("sw_light", 3), "sw_4g", "lt_downlight", "pw_sso_wp"];
-  let boq = NOW.buildInitialBoq(drawing(ids), META, () => null, null, { boxMaterial: "dry_lining" });
-  assert.equal(fam(boq, "backbox").qty, 10); // not the downlight or the weatherproof socket
-  assert.equal(fam(boq, "backbox").spec, "3 × 1G 25mm, 2 × 1G 35mm, 1 × 2G 25mm, 4 × 2G 35mm · dry-lining");
-  // The sockets line picks metal flush for its boxes.
-  const edit = (key, patch) => { boq = FAM.applyFamilies({ ...boq, sections: boq.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === key ? { ...it, ...patch } : it)) })) }); };
-  edit("socket", { opts: { box: "metal_flush" } });
-  assert.equal(fam(boq, "backbox").spec, "3 × 1G 25mm dry-lining, 2 × 1G 35mm metal flush, 1 × 2G 25mm dry-lining, 4 × 2G 35mm metal flush");
-  // Prices: by size, plus the material's "+£ each".
-  edit("backbox", { rate: 1, prices: { "2|35": 1.5 }, optRates: { material: { metal_flush: 0.25 } } });
-  assert.equal(OUT.lineTotal(fam(boq, "backbox")), 3 * 1 + 2 * 1.25 + 1 * 1 + 4 * 1.75);
-  // The 4-gang switch into a 2G 35mm box instead; the single sockets into 47mm; no box for the 1-gang switches.
-  edit("backbox", { boxes: { sw_4g: { d: "35" }, sock_sso_ll: { d: "47" }, sw_light: { g: 0 } } });
-  assert.equal(fam(boq, "backbox").qty, 7);
-  assert.match(fam(boq, "backbox").spec, /1 × 2G 35mm dry-lining/);
-  assert.match(fam(boq, "backbox").spec, /2 × 1G 47mm metal flush/);
+test("back boxes: a list by box type, counted from the accessories drawn; type and count changeable, rows can be added", () => {
+  const ids = [...times("sock_dso_ll", 4), "sock_sso_ll", ...times("sw_light", 3), "lt_downlight", "pw_sso_wp"];
+  let boq = NOW.buildInitialBoq(drawing(ids), META, () => null, null, {});
+  const box = () => fam(boq, "backbox");
+  assert.equal(box().qty, 8); // not the downlight or the weatherproof socket
+  assert.equal(box().spec, "3 × 1G 25mm metal, 1 × 1G 35mm metal, 4 × 2G 35mm metal");
+  assert.deepEqual(FAM.backBoxRows(box(), boq.counts).map((r) => [r.label, r.qty]), [["1G 25mm metal", 3], ["1G 35mm metal", 1], ["2G 35mm metal", 4]]);
+  // The doubles into dry-lining boxes, one more than drawn; a 3G box added; prices by box type.
+  boq = edit(boq, "backbox", { boxEdits: { "2|35": { m: "dry", qty: "5" } }, boxExtra: [{ id: "x1", g: 3, d: "35", m: "metal", qty: "1" }],
+    prices: { "1|25|metal": 0.6, "1|35|metal": 0.7, "2|35|dry": 1.1, "3|35|metal": 2 } });
+  assert.equal(box().spec, "3 × 1G 25mm metal, 1 × 1G 35mm metal, 5 × 2G 35mm dry-lining, 1 × 3G 35mm metal");
+  assert.equal(OUT.lineTotal(box()), 3 * 0.6 + 0.7 + 5 * 1.1 + 2);
+  // Refresh from drawing: the typed count goes, the type stays; the added row stays.
+  assert.equal(NOW.hasTypedDrawingQtys(boq), true);
+  const back = fam(NOW.reconcileBoq(boq, drawing(ids), META, () => null, { overrideTyped: true }), "backbox");
+  assert.equal(back.spec, "3 × 1G 25mm metal, 1 × 1G 35mm metal, 4 × 2G 35mm dry-lining, 1 × 3G 35mm metal");
+  // Two rows of the same type are one entry on the quote.
+  boq = edit(boq, "backbox", { boxEdits: { "1|25": { d: "35" } }, boxExtra: [] });
+  assert.match(box().spec, /^4 × 1G 35mm metal, /);
 });
 
-test("a count typed in a breakdown is kept on reopening, and Refresh from drawing puts the drawing's back", () => {
-  const d = drawing(times("em_exit_l", 2));
-  let boq = NOW.buildInitialBoq(d, META, () => null, null, {});
-  boq = FAM.applyFamilies({ ...boq, sections: boq.sections.map((s) => ({ ...s, items: s.items.map((it) => (it.family === "exit" ? { ...it, typed: { em_exit_l: "5" } } : it)) })) });
-  assert.equal(fam(boq, "exit").qty, 5);
-  assert.equal(NOW.hasTypedDrawingQtys(boq), true);
-  assert.equal(fam(NOW.reconcileBoq(boq, d, META, () => null), "exit").qty, 5);
-  assert.equal(fam(NOW.reconcileBoq(boq, d, META, () => null, { overrideTyped: true }), "exit").qty, 2);
+test("the closed line's Unit rate edits the price when the line has just one row", () => {
+  let boq = NOW.buildInitialBoq(drawing(times("em_exit_l", 3)), META, () => null, null, {});
+  assert.deepEqual(FAM.onlyPart(fam(boq, "exit"), boq.counts).t, "sign");
+  boq = NOW.buildInitialBoq(drawing(["em_exit_l", "em_exit_ds"]), META, () => null, null, {});
+  assert.equal(FAM.onlyPart(fam(boq, "exit"), boq.counts), null);
+  boq = NOW.buildInitialBoq(drawing(times("sock_dso_ll", 2)), META, () => null, null, {});
+  assert.deepEqual(FAM.onlyPart(fam(boq, "backbox"), boq.counts), { box: "2|35|metal" });
 });
 
 test("a family whose line was deleted from the presets: its symbols get lines of their own again", () => {
@@ -228,50 +242,43 @@ test("a family whose line was deleted from the presets: its symbols get lines of
 });
 
 // ---- Presets ----------------------------------------------------------------------
-test("presets saved in the old shape open grouped, with their prices on the right versions", () => {
+test("presets saved in the old shape open grouped, with their prices on the right types", () => {
   const old = WAS.templateForSaving(WAS.templateForEditing(null));
   const at = (re) => old.flatMap((s) => s.items).find((i) => re.test(i.item));
   at(/^Single sockets$/).rate = 9; at(/^Double sockets$/).rate = 12; at(/^Double sockets with USB$/).rate = 21;
   at(/^1 gang light switch$/).rate = 6; at(/^Intermediate light switch$/).rate = 14; at(/^Downlights$/).rate = 18;
-  at(/^Heat detectors$/).rate = 30; at(/^Smoke detectors$/).rate = 25; at(/^25mm back boxes$/).rate = 0.8;
-  at(/^Double sockets$/).spec = "MK Logic Plus"; at(/^Single sockets$/).spec = "MK Logic Plus";
+  at(/^Heat detectors$/).rate = 30; at(/^Smoke detectors$/).rate = 25; at(/^Fused spurs$/).rate = 11;
+  at(/^25mm back boxes$/).rate = 0.8; at(/^35mm Fast-Fix back boxes$/).rate = 1.2;
   const ed = NOW.templateForEditing(old);
   const f = (k) => ed.flatMap((s) => s.items).find((i) => i.family === k);
   assert.deepEqual(f("socket").prices, { single: 9, double: 12, double_usb: 21 });
-  assert.equal(f("socket").note, "MK Logic Plus");
   assert.deepEqual(f("switch").prices, { g1: 6, int: 14 });
-  assert.equal(f("downlight").rate, 18);
-  assert.equal(f("alarm").rate, 25); assert.deepEqual(f("alarm").prices, { heat: 30 });
-  assert.equal(f("backbox").rate, 0.8);
+  assert.deepEqual(f("fcu").prices, { switched: 11, unswitched: 11 });
+  assert.deepEqual(f("downlight").prices, { dl: 18 });
+  assert.deepEqual(f("alarm").prices, { smoke: 25, heat: 30 });
+  assert.deepEqual(f("backbox").prices, { "1|25|metal": 0.8, "2|25|metal": 0.8, "1|35|dry": 1.2, "2|35|dry": 1.2 });
   assert.equal(ed.find((s) => s.key === "firstfix").items.some((i) => /back box/i.test(i.item) && !i.family), false);
   assert.equal(ed.flatMap((s) => s.items).some((i) => i.item === "Round band"), false);
   // Ordinary lines stay ordinary.
   assert.equal(ed.flatMap((s) => s.items).find((i) => i.item === "Dimmer switch").sf, "sw_dimmer");
 });
 
-test("family prices and picks save with the presets, and a new quote starts with them", () => {
+test("prices for each type, and for a type in a finish, save with the presets; a new quote starts with them", () => {
   const ed = NOW.templateForEditing(null);
-  const e = ed.flatMap((s) => s.items).find((i) => i.family === "exit");
-  e.rate = "42.50"; e.prices = { ds: "70" }; e.opts = { mode: "m" }; e.note = "Self-contained LED";
-  const saved = NOW.templateForSaving(ed);
-  const s = saved.flatMap((x) => x.items).find((i) => i.family === "exit");
-  assert.deepEqual(s, { family: "exit", item: "Emergency exit signs", note: "Self-contained LED", rate: 42.5, prices: { ds: 70 }, opts: { mode: "m" } });
-  const boq = NOW.buildInitialBoq(drawing(["em_exit_l", "em_exit_ds"]), META, () => null, saved, { finish: "black_nickel", boxMaterial: "surface" });
-  assert.equal(OUT.lineTotal(fam(boq, "exit")), 42.5 + 70);
-  assert.equal(fam(boq, "exit").spec, "1 left, 1 double-sided · maintained · Self-contained LED");
-  assert.deepEqual(boq.settings, { finish: "black_nickel", boxMaterial: "surface" });
+  const s = ed.flatMap((x) => x.items).find((i) => i.family === "socket");
+  s.prices = { double: "12.50", single: "", double_usb: "abc" };
+  s.finishPrices = { double: { brushed_chrome: "15", polished_chrome: "" } };
+  const saved = NOW.templateForSaving(ed).flatMap((x) => x.items).find((i) => i.family === "socket");
+  assert.deepEqual(saved, { family: "socket", item: "Socket outlets", prices: { double: 12.5 }, finishPrices: { double: { brushed_chrome: 15 } } });
+  let boq = NOW.buildInitialBoq(drawing(times("sock_dso_ll", 3)), META, () => null, NOW.templateForSaving(ed), {});
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 3 * 12.5);
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "white" }, { finish: "brushed_chrome", qty: "1" }] } } });
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 2 * 12.5 + 15); // the preset price for brushed chrome
 });
 
-test("a new drawing's copy of the presets keeps the Finish and Back box material of that day", () => {
-  const copy = NOW.presetsSnapshot(null, { vatOn: true, finish: "polished_chrome", boxMaterial: "dry_lining" });
-  assert.equal(copy.finish, "polished_chrome");
-  assert.equal(copy.boxMaterial, "dry_lining");
-  const start = NOW.quoteStartPresets({ quotePresets: copy }, null, { finish: "white", boxMaterial: "metal_flush" });
-  assert.equal(start.prefs.finish, "polished_chrome");
-  assert.equal(start.prefs.boxMaterial, "dry_lining");
-  // A copy from before the settings existed takes the account's.
-  const older = { template: null, vatOn: true, at: "2026-11-01T00:00:00.000Z" };
-  assert.equal(NOW.quoteStartPresets({ quotePresets: older }, null, { finish: "matt_black" }).prefs.finish, "matt_black");
+test("a new drawing's copy of the presets is the presets only (no quote-wide settings any more)", () => {
+  const copy = NOW.presetsSnapshot(null, { vatOn: true });
+  assert.deepEqual(Object.keys(copy).sort(), ["at", "template", "vatOn"]);
 });
 
 // ---- Switch to grouped quote -------------------------------------------------------------
@@ -287,7 +294,7 @@ test("switching an old quote: prices carried over, totals the same where they ma
   assert.equal(grouped.layout, "grouped");
   assert.equal(OUT.boqTotals(grouped).net, WAS_OUT.boqTotals(old).net);
   assert.deepEqual(fam(grouped, "socket").prices, { double: 12, single: 9 });
-  assert.equal(fam(grouped, "socket").spec, "2 single, 4 double · White plastic");
+  assert.equal(fam(grouped, "socket").spec, "2 single, 4 double");
   assert.equal(line(grouped, /^First fix labour$/).qty, 2);
   assert.deepEqual(grouped.prevLayout, old);                 // switch back = exactly the old quote
   assert.deepEqual(NOW.groupingChanges(old, grouped), []);
@@ -313,20 +320,20 @@ test("switching: anything that changes is listed for the preview", () => {
   assert.equal(ch.some((c) => c.symbolId === "em_exit_r"), false);
   assert.deepEqual(ch.find((c) => c.symbolId === "sec_pir"), { kind: "price", symbolId: "sec_pir", qty: 1, before: 45, after: 0, from: "PIR lighting sensor", to: "Intruder PIR", toFamily: false });
   assert.deepEqual(ch.find((c) => c.kind === "typed"), { kind: "typed", item: "Double sockets", typed: "6" });
-  assert.deepEqual(ch.find((c) => c.kind === "backbox"), { kind: "backbox", item: "25mm back boxes", qty: 20, rate: 0.8 });
-  assert.equal(fam(grouped, "backbox").rate, 0.8);
+  assert.deepEqual(ch.find((c) => c.kind === "backbox"), { kind: "backbox", item: "25mm back boxes", qty: 20, rate: 0.8, types: ["1G 25mm metal", "2G 25mm metal"] });
+  assert.deepEqual(fam(grouped, "backbox").prices, { "1|25|metal": 0.8, "2|25|metal": 0.8 });
 });
 
-test("every symbol a family, link or back box names is in the library, and each is in one family only", async () => {
-  // (The symbol check also checks this, against the real library.)
+test("every symbol a family, link or back box names is in one family only, on a type it has", () => {
+  // (The symbol check also checks these against the real library.)
   const seen = new Map();
-  for (const f of FAM.FAMILY_LIST) for (const id of Object.keys(f.symbols)) {
+  for (const f of FAM.FAMILY_LIST) for (const [id, s] of Object.entries(f.symbols)) {
     assert.equal(seen.has(id), false, `${id} in ${seen.get(id)} and ${f.key}`);
     seen.set(id, f.key);
-    const v = f.symbols[id].v;
-    assert.ok(v === null || f.variants.some((x) => x.key === v), `${id}: unknown version ${v}`);
+    assert.ok(f.types.some((t) => t.key === s.t), `${id}: unknown type ${s.t}`);
   }
   for (const ids of Object.values(FAM.GROUPED_LINKS)) for (const id of ids) assert.equal(seen.has(id), false, `${id} is in a family and a line`);
+  for (const k of FAM.PRESET_BOX_TYPES) assert.ok(FAM.parseBoxKey(k), k);
 });
 
 // ---- The screens (checked in the source; they need a browser) ---------------------
@@ -354,15 +361,21 @@ test("the Quote screen: Switch to grouped quote only on an old quote, with a pre
   assert.match(dialog, /data-switch-totals/);
 });
 
-test("the Quote screen: Finish and Back box material for the whole quote, on grouped quotes only", () => {
+test("no dropdown options and no whole-quote settings: only types, finishes and prices", () => {
   const q = src("components/SheetParts.jsx");
-  assert.match(q, /\{grouped && \(\n\s*<div data-quote-settings/);
-  assert.match(q, /\{SETTINGS\.map\(\(s\) => \(/);
+  assert.doesNotMatch(q, /data-quote-settings|data-preset-settings|SETTINGS\.map|boxMaterial|optRates/);
+  const lib = src("lib/quoteFamilies.js");
+  assert.doesNotMatch(lib, /options:|optRates|appliesTo|boxMaterial/);
+  const panel = src("components/quote/FamilyPanel.jsx");
+  assert.match(panel, />Split<\/button>/);
+  assert.match(panel, /<Plus size=\{12\} \/> Add type<\/button>/);
+  // Finishes: White, Brushed chrome, Polished chrome, Black nickel, Antique brass, Screwless white, Other.
+  assert.deepEqual(FAM.FINISHES.map((f) => f.label), ["White", "Brushed chrome", "Polished chrome", "Black nickel", "Antique brass", "Screwless white", "Other"]);
 });
 
-test("the Presets page saves the Finish and Back box material defaults with the presets", () => {
+test("the Presets page saves only the presets and VAT, as before", () => {
   const q = src("components/SheetParts.jsx");
   const ed = q.slice(q.indexOf("export function BoqTemplateEditor"), q.indexOf("export function BillOfQuantities"));
-  assert.match(ed, /onSave\(templateForSaving\(t\), \{ \.\.\.\(savedPrefs \|\| \{\}\), vatOn: v, \.\.\.d \}\)/);
-  assert.match(ed, /<FamilyPanel line=\{it\} presets settings=\{defaults\}/);
+  assert.match(ed, /onSave\(templateForSaving\(t\), \{ \.\.\.\(savedPrefs \|\| \{\}\), vatOn: v \}\)/);
+  assert.match(ed, /<FamilyPanel line=\{it\} presets onChange=/);
 });

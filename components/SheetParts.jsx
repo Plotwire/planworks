@@ -22,7 +22,7 @@ import { WIRE_STRENGTHS, normaliseWireStrength, wireStyle } from "@/lib/wireStre
 import { LINE_TYPES, LINE_ARROWS, DUCT_FLOWS, DUCT_ARROW_GAP, SQUARE_LABEL, screenArrowGap, lineType, lineArrows, ductFlow, lineLook, lineArrowMarks, flowArrows, visibleEnds, linePoints, symbolGap, linesUsed } from "@/lib/lineTypes";
 import { FLOOR_LINKS } from "@/lib/symbolDrafts/marks";
 import { buildInitialBoq, addMissingLabour, reconcileBoq, hasTypedDrawingQtys, isDrawingLinked, newBoqItem, templateForEditing, templateForSaving, newTemplateItem, quoteStartPresets, groupBoq, groupingChanges, isGrouped } from "@/lib/boqTemplate";
-import { applyFamilies, familySymbols, SETTINGS, settingValue, cleanSettings } from "@/lib/quoteFamilies";
+import { applyFamilies, familySymbols, FAMILIES, onlyPart, priceValue, pricePatch } from "@/lib/quoteFamilies";
 import FamilyPanel from "@/components/quote/FamilyPanel";
 import { useApp } from "@/components/AppShell";
 import { DEFAULT_TITLEBLOCK, resizeImageToDataUrl } from "@/lib/titleBlock";
@@ -3027,9 +3027,6 @@ export function ProjectManager({
 export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
   const [tpl, setTpl] = useState(() => templateForEditing(saved));
   const [vatOn, setVatOn] = useState(savedPrefs?.vatOn !== false);
-  // Finish and Back box material for new quotes (grouped quotes: each quote
-  // can change them, and each line can pick its own).
-  const [defaults, setDefaults] = useState(() => cleanSettings(savedPrefs));
   // Family lines opened up (their prices for each version and their options).
   const [openRows, setOpenRows] = useState(() => new Set());
   const toggleRow = (id) => setOpenRows((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -3045,13 +3042,13 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
   const [saveError, setSaveError] = useState(null);
   const [upload, setUpload] = useState({ state: "saved", error: null });
   useEffect(() => watchSettingsUpload(setUpload), []);
-  const latest = useRef({ tpl, vatOn, defaults });
-  latest.current = { tpl, vatOn, defaults };
+  const latest = useRef({ tpl, vatOn });
+  latest.current = { tpl, vatOn };
   // What's stored, to tell a real change from none (typed and put back, or
   // React running the effect twice).
-  const snap = (t, v, d) => JSON.stringify([templateForSaving(t), v, d]);
+  const snap = (t, v) => JSON.stringify([templateForSaving(t), v]);
   const stored = useRef(null);
-  if (stored.current === null) stored.current = snap(tpl, vatOn, defaults);
+  if (stored.current === null) stored.current = snap(tpl, vatOn);
   const dirty = useRef(false), timer = useRef(null);
   const changed = useRef(false), lastError = useRef(null);
   const saveNow = () => {
@@ -3059,22 +3056,22 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
     if (!dirty.current) return Promise.resolve(true);
     dirty.current = false;
     setSave("saving");
-    const { tpl: t, vatOn: v, defaults: d } = latest.current;
+    const { tpl: t, vatOn: v } = latest.current;
     return Promise.resolve()
-      .then(() => onSave(templateForSaving(t), { ...(savedPrefs || {}), vatOn: v, ...d }))
-      .then(() => { stored.current = snap(t, v, d); lastError.current = null; if (!dirty.current) setSave("saved"); setSaveError(null); return true; },
+      .then(() => onSave(templateForSaving(t), { ...(savedPrefs || {}), vatOn: v }))
+      .then(() => { stored.current = snap(t, v); lastError.current = null; if (!dirty.current) setSave("saved"); setSaveError(null); return true; },
         (e) => { dirty.current = true; lastError.current = e?.message || String(e); setSave("failed"); setSaveError(lastError.current); return false; });
   };
   const saveRef = useRef(saveNow);
   saveRef.current = saveNow;
   useEffect(() => {
-    if (snap(tpl, vatOn, defaults) === stored.current) { dirty.current = false; clearTimeout(timer.current); setSave((v) => (v === "editing" ? "saved" : v)); return; }
+    if (snap(tpl, vatOn) === stored.current) { dirty.current = false; clearTimeout(timer.current); setSave((v) => (v === "editing" ? "saved" : v)); return; }
     dirty.current = true;
     changed.current = true;
     setSave("editing");
     clearTimeout(timer.current);
     timer.current = setTimeout(() => saveRef.current(), 600);
-  }, [tpl, vatOn, defaults]);
+  }, [tpl, vatOn]);
   // Closed with the quote window, or the page going: whatever's typed goes now.
   useEffect(() => {
     const leaving = (e) => {
@@ -3103,6 +3100,17 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
     : { tone: "green", text: "Saved", detail: "Saved to your account." };
 
   const setItem = (si, id, f, v) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => it.id === id ? { ...it, [f]: v } : it) })));
+  // A family with one type (downlights) is priced on its line; the rest by
+  // type, inside. The line says how many of its types have a price.
+  const oneType = (it) => { const def = FAMILIES[it.family]; return def && !def.computed && def.types.length === 1 ? def.types[0].key : null; };
+  const presetPriced = (it) => {
+    const def = FAMILIES[it.family];
+    const n = Object.values(it.prices || {}).filter((v) => parseNum(v).value > 0).length;
+    if (!def) return "";
+    if (def.computed) return n ? `${n} box type${n === 1 ? "" : "s"} priced` : "Prices by box type";
+    if (def.types.length === 1) return "One price for every type";
+    return n ? `${n} of ${def.types.length} types priced` : `Prices for ${def.types.length} types`;
+  };
   const patchItem = (si, id, patch) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => it.id === id ? { ...it, ...patch } : it) })));
   const addItem = (si) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: [...sec.items, newTemplateItem()] })));
   const removeItem = (si, id) => setTpl(t => t.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.filter(it => it.id !== id) })));
@@ -3146,24 +3154,8 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
         Items marked <b>auto</b> take their quantity from the drawing. A <b>unit rate</b> is your selling price for one, before VAT; leave it blank for none. Changes save as you type.
       </p>
       <p className="mt-2 text-[13px] leading-relaxed text-pw-ink-2">
-        Lines with an <b>arrow</b> are one line per product (for example, every exit sign, whatever its arrow). Open one to give a version its own price (a double socket, a double-sided sign) and to set its options. Its unit rate is the price for every version without its own.
+        Lines with an <b>arrow</b> are one line per product (for example, every exit sign, whatever its arrow). Open one to set a price for each type, and for a type in another finish if you want.
       </p>
-      {/* Finish and Back box material: what each new quote starts with. */}
-      <section data-preset-settings className="mt-5 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4">
-        <div className="text-[17px] font-bold font-pw-head text-pw-ink">Whole-quote settings</div>
-        <p className="mt-0.5 text-[13px] text-pw-ink-2">What each new quote starts with. Each quote can change them, and each line can pick its own.</p>
-        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
-          {SETTINGS.map((st) => (
-            <label key={st.key} className="flex items-center gap-2 text-[14px] text-pw-ink-2">
-              {st.label}
-              <select value={settingValue(defaults, st.key)} onChange={(e) => setDefaults((d) => ({ ...d, [st.key]: e.target.value }))}
-                className="h-10 rounded-lg bg-pw-surface ring-1 ring-pw-line px-2.5 text-[14px] text-pw-ink outline-none focus:ring-2 focus:ring-[#3FB7C9]/50">
-                {st.values.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      </section>
       {tpl.map((sec, si) => (
         <section key={sec.key || si} className="mt-5 bg-pw-surface rounded-2xl ring-1 ring-pw-line px-4 sm:px-5 py-4">
           <input value={sec.title} onChange={(e) => setTitle(si, e.target.value)} aria-label="Section name"
@@ -3184,22 +3176,30 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
                       <td className="py-1 pr-1">
                         <div className="flex items-center gap-1">
                           <button type="button" onClick={() => toggleRow(it.id)} aria-expanded={openRows.has(it.id)} data-family-toggle
-                            aria-label={openRows.has(it.id) ? `Close ${it.item}` : `Open ${it.item}: prices for each version and options`}
+                            aria-label={openRows.has(it.id) ? `Close ${it.item}` : `Open ${it.item}: a price for each type`}
                             className="w-8 h-8 shrink-0 grid place-items-center rounded-md text-[var(--teal-700)] dark:text-pw-teal hover:bg-pw-teal-soft">
                             <ChevronDown size={16} className={`transition-transform ${openRows.has(it.id) ? "" : "-rotate-90"}`} aria-hidden="true"/>
                           </button>
                           <input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[14px] font-medium text-pw-ink`} placeholder="Item"/>
                         </div>
                       </td>
-                      <td className="py-1 pr-1"><input value={it.note || ""} onChange={(e) => setItem(si, it.id, "note", e.target.value)} className={`${cell} text-[13px] text-pw-ink-2`} placeholder="Range / notes (after the breakdown)"/></td>
+                      <td className="py-1 pr-1">
+                        <button type="button" onClick={() => toggleRow(it.id)} className="px-2 py-1.5 text-left text-[13px] text-pw-muted hover:text-[var(--teal-700)] dark:hover:text-pw-teal">
+                          {presetPriced(it)}
+                        </button>
+                      </td>
                       <td className="py-1 text-center"><span title="Quantity auto-fills from the drawing, with a breakdown of each version" className="text-[10px] uppercase tracking-wider text-[var(--teal-700)] dark:text-pw-teal bg-[#3FB7C9]/15 rounded px-1.5 py-0.5">auto</span></td>
                       <td className="py-1 pr-1">
-                        <div className="flex items-center gap-1">
-                          <span className="text-[13px] text-pw-muted">£</span>
-                          <NumField value={it.rate} keepBlank onChange={(v) => setItem(si, it.id, "rate", v)} aria-label={`Unit rate for ${it.item || "this line"}`}
-                            title={parseNum(it.rate).bad ? "Not a number, so it won't be saved" : "Your selling price for one, before VAT, for every version without its own price. Blank for none."}
-                            className={`${cell} text-[14px] text-right tabular-nums text-pw-ink${parseNum(it.rate).bad ? " ring-1 ring-amber-400 bg-amber-50 dark:bg-amber-900/30" : ""}`} placeholder="—"/>
-                        </div>
+                        {oneType(it) ? (
+                          <div className="flex items-center gap-1">
+                            <span className="text-[13px] text-pw-muted">£</span>
+                            <NumField value={(it.prices || {})[oneType(it)] ?? ""} keepBlank onChange={(v) => patchItem(si, it.id, { prices: { ...(it.prices || {}), [oneType(it)]: v } })} aria-label={`Unit rate for ${it.item || "this line"}`}
+                              title="Your selling price for one, before VAT. Blank for none."
+                              className={`${cell} text-[14px] text-right tabular-nums text-pw-ink${parseNum((it.prices || {})[oneType(it)]).bad ? " ring-1 ring-amber-400 bg-amber-50 dark:bg-amber-900/30" : ""}`} placeholder="—"/>
+                          </div>
+                        ) : (
+                          <button type="button" onClick={() => toggleRow(it.id)} className="w-full text-right px-2 py-1.5 text-[12px] font-semibold text-[var(--teal-700)] dark:text-pw-teal hover:underline">By type</button>
+                        )}
                       </td>
                       <td className="py-1 text-center"><button onClick={() => removeItem(si, it.id)} aria-label="Delete line" className="p-1.5 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-pw-muted-2 hover:text-red-500"><X size={16}/></button></td>
                     </tr>
@@ -3207,7 +3207,7 @@ export function BoqTemplateEditor({ saved, savedPrefs, onSave, onClose }) {
                       <tr className="border-b border-pw-line-2">
                         <td></td>
                         <td colSpan={5} className="pb-2 pr-1">
-                          <FamilyPanel line={it} presets settings={defaults} onChange={(patch) => patchItem(si, it.id, patch)} />
+                          <FamilyPanel line={it} presets onChange={(patch) => patchItem(si, it.id, patch)} />
                         </td>
                       </tr>
                     )}
@@ -3358,7 +3358,6 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   }) })) }));
   // A family line's picks, prices, typed counts or note (FamilyPanel).
   const setFamily = (si, id, patch) => setBoq(b => ({ ...b, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.map(it => (it.id === id ? { ...it, ...patch } : it)) })) }));
-  const setSetting = (key, v) => setBoq(b => ({ ...b, settings: { ...cleanSettings(b.settings), [key]: v } }));
   const addItem = (si) => setBoq(b => ({ ...b, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: [...sec.items, newBoqItem()] })) }));
   // Deleting an auto-added line remembers its symbol so it doesn't come back
   // on the next open ("Reset to presets" clears the list). Deleting a family
@@ -3485,7 +3484,12 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   // function, like metaField, so its inputs keep their focus.
   const familyRow = (it, ii, si) => {
     const open = openLines.has(it.id);
-    const typed = Object.values(it.typed || {}).some((v) => String(v ?? "").trim() !== "");
+    const typed = it.family === "backbox" && Object.values(it.boxEdits || {}).some((e) => String(e?.qty ?? "").trim() !== "");
+    // One row only (one type in one finish, or one box type): its price can be
+    // typed right here on the closed line.
+    const one = onlyPart(it, boq.counts);
+    const oneValue = !one ? "" : one.box ? ((it.prices || {})[one.box] ?? "") : priceValue(it, one.t, one.part);
+    const onePatch = (v) => (one.box ? { prices: { ...(it.prices || {}), [one.box]: v } } : pricePatch(it, one.t, one.part, v));
     return (
       <React.Fragment key={it.id}>
         <tr data-family={it.family} className={`group border-b border-pw-line-2 ${it.hideOnQuote ? "bg-pw-paper" : ""}`}>
@@ -3493,23 +3497,29 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           <td className="py-0.5 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[12px] font-medium text-pw-ink`} placeholder="Item"/></td>
           <td className="py-0.5 pr-1">
             <button type="button" onClick={() => toggleLine(it.id)} aria-expanded={open} data-family-toggle
-              title={open ? "Close this line" : "Open this line: what's counted, prices and options"}
+              title={open ? "Close this line" : "Open this line: each type drawn, its finish and price"}
               className="w-full flex items-start gap-1 text-left rounded px-1 py-1 text-[11px] text-pw-muted hover:bg-pw-teal-soft">
               <ChevronDown size={13} className={`mt-px shrink-0 text-[#22808F] dark:text-pw-teal transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden="true"/>
               <span className="min-w-0">{it.spec || "Nothing drawn yet"}</span>
             </button>
           </td>
           <td className={`py-0.5 pr-2.5 text-right tabular-nums text-[12px] text-pw-ink ${typed ? "italic" : ""}`}
-            title={typed ? "Includes a count typed for this quote (open the line to see it)" : "Counted from the drawing. Open the line to see the breakdown."}>
+            title={typed ? "Includes a count typed for this quote (open the line to see it)" : "Counted from the drawing"}>
             {it.qty === "" || it.qty == null ? "—" : it.qty}
           </td>
           <td className="py-0.5 pr-1">
-            <div className="flex items-center justify-end gap-0.5">
-              <span className="text-pw-muted text-[11px]">£</span>
-              <NumField value={it.rate} onChange={(v) => setItem(si, it.id, "rate", v)} title={badTitle(it.rate) || "Price each. A version with its own price (open the line) uses that instead."}
-                className={`${cell} text-[12px] text-right tabular-nums${badCell(it.rate)}`} placeholder="0.00"/>
-            </div>
-            {it.unit == null && <div className="text-[9.5px] text-pw-muted text-right pr-1 -mt-0.5">prices vary</div>}
+            {one ? (
+              <div className="flex items-center justify-end gap-0.5">
+                <span className="text-pw-muted text-[11px]">£</span>
+                <NumField value={oneValue} onChange={(v) => setFamily(si, it.id, onePatch(v))} keepBlank title={badTitle(oneValue) || "Price each"}
+                  className={`${cell} text-[12px] text-right tabular-nums${badCell(oneValue)}`} placeholder="0.00"/>
+              </div>
+            ) : (
+              <button type="button" onClick={() => toggleLine(it.id)} title={it.qty ? "A price for each type: open the line" : "Nothing drawn yet"}
+                className="w-full text-right px-1.5 py-1 text-[12px] tabular-nums text-pw-ink-2 hover:text-[#22808F] dark:hover:text-pw-teal">
+                {it.qty ? (it.unit != null ? gbp(it.unit) : <span className="text-[11px] text-pw-muted">by type</span>) : "—"}
+              </button>
+            )}
           </td>
           <td className="py-0.5 text-right tabular-nums text-[12px] font-semibold text-pw-ink pr-1">{lineTotal(it) ? gbp(lineTotal(it)) : "—"}</td>
           <td className="py-0.5 text-center">
@@ -3625,26 +3635,13 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
             <button onClick={addNote} className="text-[10px] text-pw-muted hover:text-[#22808F] mt-1 ml-4">+ Add note</button>
           </div>
 
-          {/* Grouped quotes: Finish and Back box material for the whole quote.
-              Any family line can pick its own (open it with its arrow). */}
-          {grouped && (
-            <div data-quote-settings className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl ring-1 ring-pw-line bg-pw-paper px-4 py-2.5 mb-6">
-              <span className="text-[9px] uppercase tracking-wider text-[#22808F] dark:text-pw-teal font-semibold">Whole quote</span>
-              {SETTINGS.map((s) => (
-                <label key={s.key} className="flex items-center gap-2 text-[12px] text-pw-ink-2">
-                  {s.label}
-                  <select value={settingValue(boq.settings, s.key)} onChange={(e) => setSetting(s.key, e.target.value)}
-                    className="h-8 rounded-md bg-pw-surface ring-1 ring-pw-line px-2 text-[12px] text-pw-ink outline-none focus:ring-2 focus:ring-[#3FB7C9]/50">
-                    {s.values.map((v) => <option key={v.key} value={v.key}>{v.label}</option>)}
-                  </select>
-                </label>
-              ))}
-              <span className="text-[11px] text-pw-muted">A line can pick its own: open it with its arrow.</span>
-              {boq.prevLayout && !readOnly && (
-                <button type="button" onClick={switchBack} data-switch-back className="ml-auto text-[11px] font-semibold text-pw-muted hover:text-[#22808F] dark:hover:text-pw-teal">
-                  Back to the old layout
-                </button>
-              )}
+          {/* A quote switched from the old layout: the way back. */}
+          {grouped && boq.prevLayout && !readOnly && (
+            <div data-switched className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl ring-1 ring-pw-line bg-pw-paper px-4 py-2 mb-6 text-[12px] text-pw-ink-2">
+              <span>Switched from the old layout.</span>
+              <button type="button" onClick={switchBack} data-switch-back className="font-semibold text-[#22808F] dark:text-pw-teal hover:underline">
+                Back to the old layout
+              </button>
             </div>
           )}
 
@@ -3941,7 +3938,7 @@ function SwitchToGrouped({ view, was, docOpts, gbp, onOutput, onCancel, onConfir
                       {c.toFamily ? " Open that line to give it its own price." : c.to && !c.after ? " A line of its own starts with no price." : ""}
                     </>}
                     {c.kind === "typed" && <><b className="text-pw-ink">{c.item}</b>: you&rsquo;d typed {c.typed}; the grouped line uses the drawing&rsquo;s count. You can type a count in its breakdown.</>}
-                    {c.kind === "backbox" && <><b className="text-pw-ink">{c.item}</b> ({String(c.qty ?? "").trim() || "no qty"} at {gbp(parseNum(c.rate).value)}) is replaced by one Back boxes line, counted from the accessories drawn.</>}
+                    {c.kind === "backbox" && <><b className="text-pw-ink">{c.item}</b> ({String(c.qty ?? "").trim() || "no qty"} at {gbp(parseNum(c.rate).value)}) is replaced by one Back boxes line, counted from the accessories drawn.{c.types && c.types.length ? ` Its price goes to ${c.types.join(" and ")}; any other box type starts with no price.` : ""}</>}
                   </li>
                 ))}
               </ul>
