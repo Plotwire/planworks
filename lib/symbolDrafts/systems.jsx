@@ -121,7 +121,7 @@ export const SYSTEM_SYMBOLS = [
       <g><Path d="M 11 32 A 13 13 0 0 1 37 32 Z"/><Line x1={8} y1={32} x2={40} y2={32} w={STROKE}/><Dot cx={24} cy={37} r={2.6}/><Line x1={24} y1={19} x2={24} y2={13}/></g>
     )},
   { id: "fa_vad", name: "Visual Alarm Device (beacon)", code: "VAD", category: FA, materials: FDA, height: "Wall / ceiling",
-    description: "Visual Alarm Device / Beacon (EN 54-23)", svg: (
+    description: "Visual Alarm Device / Beacon", svg: (
       <g><Ring r={8}/><Dot r={4}/><Rays r1={11} r2={16} angles={[0, 45, 90, 135, 180, 225, 270, 315]}/></g>
     )},
   { id: "fa_sounder_vad", name: "Sounder Beacon", code: "SB-VAD", category: FA, materials: FDA, height: "Wall, 2100mm AFL+",
@@ -153,7 +153,7 @@ export const SYSTEM_SYMBOLS = [
       <g><Poly pts="6,22 24,30 6,38" closed/><Poly pts="42,22 24,30 42,38" closed/><Line x1={24} y1={30} x2={24} y2={18}/><Box x={16} y={6} w={16} h={12} r={1}/><Txt y={15.5} s={7.5}>G</Txt></g>
     )},
   { id: "fa_psu", name: "Fire Alarm Power Supply", code: "PSU", category: FA, materials: FDA, height: "Per location",
-    description: "Fire Alarm Power Supply Unit (EN 54-4)", svg: <Panel label="PSU"/> },
+    description: "Fire Alarm Power Supply Unit", svg: <Panel label="PSU"/> },
   { id: "fa_evc", name: "Refuge EVC Outstation", code: "EVC", category: FA, materials: FDA, height: "1200mm AFL",
     description: "Disabled Refuge Emergency Voice Communication outstation", svg: (
       <g><Box x={8} y={5} w={32} h={38} r={2}/><Handset x={15} y={10}/><Txt x={31} y={22} s={7}>EVC</Txt><Box x={25} y={28} w={11} h={8} r={1} sw={FEEDER}/></g>

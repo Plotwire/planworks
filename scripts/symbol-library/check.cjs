@@ -87,7 +87,12 @@ try {
     for (const mode of ["colour", "mono", "red"]) {
       if (JSON.stringify(M.resolveColours(old.id, mode)) !== JSON.stringify(S.resolveColours(old.id, mode))) err(`${old.id}: ${mode} colours differ from the baseline`);
     }
-    if (JSON.stringify(M.SYMBOL_META[old.id]) !== JSON.stringify(S.SYMBOL_META[old.id])) err(`${old.id}: legend text/height differs from the baseline`);
+    // Legend wording changed on purpose since the baseline, and only these:
+    // "layout, not design" (29 Nov 2026) took the fire alarm grade and
+    // category off the smoke detector. Every other original matches exactly.
+    const META_CHANGES = { det_smoke: { description: "Smoke Detector" } };
+    const wantMeta = { ...M.SYMBOL_META[old.id], ...(META_CHANGES[old.id] || {}) };
+    if (JSON.stringify(wantMeta) !== JSON.stringify(S.SYMBOL_META[old.id])) err(`${old.id}: legend text/height differs from the baseline`);
     if (M.findCategory(old.id) !== S.findCategory(old.id)) err(`${old.id}: colour category differs`);
   }
   for (const alias of ["sock_sso", "sock_dso", "sock_usbc", "sock_sso_2a", "sock_cat5", "sw_pir", "lt_ceiling", "det_alarm_panel", "det_pir_intruder", "fx_camera"]) {

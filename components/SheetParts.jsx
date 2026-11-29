@@ -79,7 +79,7 @@ const TOOLS = {
   // A box of text with an arrow to a spot on the drawing (lib/callouts.js).
   callout: { icon: MessageSquareDashed, label: "Callout", hint: "C", tip: "Callout: click the spot to point at, then where the box goes, and type" },
   // A shaded area of the plan with its name, for zone charts (lib/zones.js).
-  zone:   { icon: Pentagon,      label: "Zone",   hint: "Z", tip: "Zone: click round the corners of an area, double-click to close it, then name it (fire alarm zone charts)" },
+  zone:   { icon: Pentagon,      label: "Zone",   hint: "Z", tip: "Zone: shade and label an area of the plan (click round its corners, double-click to close it). Zones are drawing marks only; how the zones are laid out is yours to decide." },
   // Pick several symbols (a box, or taps) for Mirror copy.
   several: { icon: BoxSelect,    label: "Select several", hint: "", tip: "Select several: pick symbols with a box or by tapping, then mirror copy them" },
 };
@@ -660,7 +660,7 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
 
   const floor = false; // Floor-plan furniture retired: the sketch is now the floor-plan tool
   return (
-    <SidePanel side="left" title={floor ? "Floor Plan" : "Symbols"} eyebrow={floor ? "LAYOUT" : "MEP LEGEND"}>
+    <SidePanel side="left" title={floor ? "Floor Plan" : "Symbols"} eyebrow={floor ? "LAYOUT" : "ELECTRICAL LEGEND"}>
 
       {!floor && (
       <div className="px-3 py-3 border-b border-slate-200 dark:border-[#263441]">
@@ -1238,6 +1238,25 @@ function LegendZones({ zones, idPrefix = "zone-leg" }) {
   });
 }
 
+// A symbol's mounting height in the legend: a measurement reads as typical
+// ("450mm AFL typ."), a layout convention, not a specification; "Ceiling",
+// "Per location" and so on as they are.
+export const legendHeight = (h) => (h && /\d\s*mm/i.test(h) && !/\btyp/i.test(h) ? `${h} typ.` : h);
+
+// The line at the foot of every drawing's legend, on screen, in print and in
+// the PDF: a layout drawing, not a design. White behind it, so a legend long
+// enough to reach it runs under it rather than through it.
+export const LAYOUT_NOTE = "Layout drawing: indicative positions only, not a design.";
+function LayoutNote() {
+  return (
+    <div data-layout-note="" style={{
+      position: "absolute", left: 14, right: 12, bottom: 8,
+      paddingTop: 4, borderTop: "0.5px solid #e5e5e5", background: "#ffffff",
+      fontSize: 8, lineHeight: 1.3, color: "#525252",
+    }}>{LAYOUT_NOTE}</div>
+  );
+}
+
 function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones = [] }) {
   return (
     <div style={{
@@ -1281,7 +1300,7 @@ function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones
                   </div>
                   {meta.height && (
                     <div style={{ fontSize: 8, color: "#525252", marginTop: 1 }}>
-                      {meta.height}
+                      {legendHeight(meta.height)}
                     </div>
                   )}
                 </div>
@@ -1292,12 +1311,13 @@ function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones
           <LegendZones zones={zones} idPrefix="zone-leg-ed" />
         </div>
       )}
+      <LayoutNote />
     </div>
   );
 }
 
 /* ----------------------------------------------------------------------------
- * NOTES COLUMN — editable MEP notes
+ * NOTES COLUMN — editable installation notes
  * ------------------------------------------------------------------------- */
 function NotesColumn({ notes }) {
   return (
@@ -5307,13 +5327,14 @@ function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength,
               <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>
                 {meta.description}
               </div>
-              {meta.height && <div style={{ fontSize: 8, color: "#525252", marginTop: 1 }}>{meta.height}</div>}
+              {meta.height && <div style={{ fontSize: 8, color: "#525252", marginTop: 1 }}>{legendHeight(meta.height)}</div>}
             </div>
           </div>
         );
       })}
       <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
       <LegendZones zones={zones} idPrefix="zone-leg-print" />
+      <LayoutNote />
     </div>
   );
 }
