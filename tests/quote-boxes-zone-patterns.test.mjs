@@ -85,18 +85,30 @@ test("zones: the eight colours plain, then striped, cross-hatched and dotted: 32
   assert.equal(Z.setZonePattern({ id: "c" }, "zigzag").pattern, undefined);
 });
 
-test("patterns stay see-through: the colour's tint under stronger stripes or dots of the same colour", () => {
+test("patterns are faint: the colour's tint under fine, dashed stripes or small dots only a little stronger", () => {
   assert.equal(Z.patternTile("plain", 0.3), null);
   const st = Z.patternTile("stripes", 0.3);
   assert.equal(st.tint, 0.3);
-  assert.ok(st.ink > st.tint && st.ink < 1, "stripes stronger, still see-through");
+  assert.ok(st.ink > st.tint && st.ink - st.tint <= 0.15 + 1e-9, "only slightly stronger than the 30% fill");
+  assert.ok(st.width <= 1, "thin lines");
+  assert.deepEqual(st.dash, [3, 2], "short dashes");
+  assert.equal(st.size % (st.dash[0] + st.dash[1]), 0, "the dashes repeat exactly within a tile");
   assert.equal(st.rotate, 45);
   assert.equal(st.lines.length, 1);
-  assert.equal(Z.patternTile("cross", 0.3).lines.length, 2);
+  const cross = Z.patternTile("cross", 0.3);
+  assert.equal(cross.lines.length, 2);
+  assert.ok(cross.width <= 1 && cross.ink <= 0.45 + 1e-9);
   const d = Z.patternTile("dots", 0.3);
   assert.equal(d.dots.length, 1);
+  assert.ok(d.dots[0][2] <= 1, "small dots");
+  assert.ok(d.ink <= 0.45 + 1e-9);
   assert.equal(d.rotate, 0);
   assert.ok(Z.patternTile("stripes", 0.6).ink <= 1);
+  // The legend square and pickers: the same look, smaller.
+  const small = Z.patternTile("stripes", 0.3, 0.55);
+  assert.equal(small.ink, st.ink);
+  assert.ok(small.width < st.width);
+  assert.match(src("components/ZoneMark.jsx"), /strokeDasharray=\{t\.dash \? t\.dash\.join\(" "\) : undefined\}/);
 });
 
 test("the pattern is on the zone, its legend square, the pickers and the shape being drawn; plain zones draw as before", () => {

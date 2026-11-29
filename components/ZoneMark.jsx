@@ -13,7 +13,8 @@ export function ZonePatternDef({ id, hex, opacity, pattern, scale = 1 }) {
              patternTransform={t.rotate ? `rotate(${t.rotate})` : undefined}>
       <rect width={t.size} height={t.size} fill={hex} fillOpacity={t.tint}/>
       {t.lines.map(([x1, y1, x2, y2], i) => (
-        <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={hex} strokeOpacity={t.ink} strokeWidth={t.width}/>
+        <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke={hex} strokeOpacity={t.ink} strokeWidth={t.width}
+              strokeDasharray={t.dash ? t.dash.join(" ") : undefined}/>
       ))}
       {t.dots.map(([cx, cy, r], i) => <circle key={i} cx={cx} cy={cy} r={r} fill={hex} fillOpacity={t.ink}/>)}
     </pattern>
