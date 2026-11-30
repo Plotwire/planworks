@@ -1196,21 +1196,117 @@ function notesToHtml(n) {
 /* ----------------------------------------------------------------------------
  * LEGEND COLUMN — auto-generated from placed symbols
  * ------------------------------------------------------------------------- */
+/* The legend's entries have the column to themselves down to the layout line
+ * (LayoutNote), which has its own space at the foot, so it never covers an
+ * entry. Their sizes, roomiest first: [0] is the legend as it has always been
+ * drawn; a legend too long for its column takes the first size it fits at
+ * (useLegendFit) -- smaller symbols and text, less space round each entry
+ * and, for the very longest, two columns. 3px under each entry at every
+ * size: the PDF's picture of the page sets text a pixel or two lower than
+ * the screen, and the text must stay clear of the line under it. */
+const LEGEND_FITS = [
+  { pad: "3px 0", gap: 5, icon: 22, iconCol: 26, colGap: 6, cols: 1, name: 9, sub: 8, lh: null, ukGap: 10 },
+  { pad: "1px 0 3px", gap: 2, icon: 18, iconCol: 21, colGap: 5, cols: 1, name: 8.5, sub: 7.5, lh: 1.2, ukGap: 6 },
+  { pad: "0 0 3px", gap: 1, icon: 15, iconCol: 18, colGap: 4, cols: 1, name: 8, sub: 7, lh: 1.2, ukGap: 4 },
+  { pad: "0 0 3px", gap: 1, icon: 15, iconCol: 18, colGap: 4, cols: 2, name: 8, sub: 7, lh: 1.2, ukGap: 4 },
+];
+// One entry: its symbol (or line, or zone swatch), its name, its height.
+const legendRow = (f) => ({ display: "grid", gridTemplateColumns: `${f.iconCol}px 1fr`, alignItems: "center", gap: f.colGap, padding: f.pad, borderBottom: "0.5px solid #e5e5e5" });
+const legendName = (f) => ({ fontSize: f.name, fontWeight: 600, color: "#171717", lineHeight: f.lh || 1.2 });
+const legendSub = (f) => ({ fontSize: f.sub, color: "#525252", marginTop: 1, ...(f.lh ? { lineHeight: f.lh } : {}) });
+// The entries' list: one column, or two. gap: the space between entries (the
+// print sheet's legend has always had none).
+const legendList = (f, gap) => (f.cols > 1
+  ? { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", columnGap: 8, rowGap: gap }
+  : gap ? { display: "flex", flexDirection: "column", gap } : undefined);
+
+/* Which of LEGEND_FITS a legend takes: measured on the page itself (the
+ * editor's sheet and the print sheet alike, before anything is painted),
+ * starting at the roomiest, again only when the entries change or the page's
+ * fonts arrive. Still too long at the smallest, the entries that don't fit
+ * give way to a line saying how many (LegendMore). key: the legend's entries
+ * (legendKey).
+ * -> [ref for the entries' box, the LEGEND_FITS index, more]. */
+const LEGEND_MORE_H = 14;
+function useLegendFit(key) {
+  const ref = useRef(null);
+  const [fonts, setFonts] = useState(() => (typeof document !== "undefined" && document.fonts && document.fonts.status === "loaded" ? 1 : 0));
+  useEffect(() => {
+    if (fonts || typeof document === "undefined" || !document.fonts) return undefined;
+    let live = true;
+    document.fonts.ready.then(() => { if (live) setFonts(1); });
+    return () => { live = false; };
+  }, [fonts]);
+  const k = `${key}#${fonts}`;
+  const [fit, setFit] = useState({ key: null, level: 0, more: null, done: false });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || (fit.key === k && fit.done)) return;
+    // New entries: measure again from the roomiest size.
+    if (fit.key !== k && (fit.level || fit.more)) { setFit({ key: k, level: 0, more: null, done: false }); return; }
+    const box = el.getBoundingClientRect();
+    if (!el.offsetHeight || !box.height) return; // not laid out yet (hidden)
+    const s = el.offsetHeight / box.height; // the editor's sheet may be zoomed
+    const below = (e) => (e.getBoundingClientRect().bottom - box.bottom) * s;
+    const over = Array.from(el.children).some((c) => below(c) > 0.5);
+    if (over && fit.level < LEGEND_FITS.length - 1) { setFit({ key: k, level: fit.level + 1, more: null, done: false }); return; }
+    let more = null;
+    if (over) {
+      const rows = Array.from(el.querySelectorAll("[data-legend-row]"));
+      const i = rows.findIndex((r) => below(r) > -LEGEND_MORE_H);
+      if (i >= 0) more = { n: rows.length - i, top: Math.floor((rows[i].getBoundingClientRect().top - box.top) * s) };
+    }
+    setFit({ key: k, level: fit.level, more, done: true });
+  });
+  const mine = fit.key === k;
+  return [ref, mine ? fit.level : 0, mine ? fit.more : null];
+}
+// The entries that don't fit even at the smallest size, covered over from the
+// first of them down, and how many.
+function LegendMore({ more }) {
+  if (!more) return null;
+  return (
+    <div data-legend-more="" style={{
+      position: "absolute", left: 0, right: 0, top: more.top, bottom: 0,
+      background: "#ffffff", paddingTop: 3, fontSize: 7.5, fontWeight: 600, lineHeight: 1.2, color: "#525252",
+    }}>{more.n} more {more.n === 1 ? "entry" : "entries"} not shown: too many for one legend.</div>
+  );
+}
+const legendKey = (legendItems, wires, zones) => [
+  legendItems.map((i) => i.id).join(","),
+  linesUsed(wires).map((l) => `${l.type}${l.arrows ? "+" : ""}`).join(","),
+  (zones || []).map((z) => `${z.id}:${z.name}:${z.pattern || ""}`).join(","),
+].join("|");
+// The legend column: the box beside the drawing, its entries in a box that
+// stops above the layout line (flex, so the line keeps its place at the foot).
+const legendColumnStyle = (clip) => ({
+  position: "absolute",
+  left: SHEET.margin,
+  top: SHEET.margin,
+  width: SHEET.legendWidth,
+  height: SHEET.height - SHEET.margin * 2 - SHEET.titleHeight - 8,
+  borderRight: "1px solid #0a0a0a",
+  padding: "12px 12px 12px 14px",
+  ...(clip ? { overflow: "hidden" } : {}),
+  display: "flex",
+  flexDirection: "column",
+});
+const LEGEND_BODY = { flex: "1 1 0", minHeight: 0, overflow: "hidden", position: "relative" };
+
 // The line kinds the drawing uses (wires, ducts: lib/lineTypes.js), after the
 // symbols in both legends, each with a sample of the line as it prints.
-const LEGEND_ROW = { display: "grid", gridTemplateColumns: "26px 1fr", alignItems: "center", gap: 6, padding: "3px 0", borderBottom: "0.5px solid #e5e5e5" };
-function LegendLines({ wires, colourMode, wireStrength }) {
+function LegendLines({ wires, colourMode, wireStrength, f = LEGEND_FITS[0] }) {
   return linesUsed(wires).map(({ type, arrows }) => {
     const look = lineLook({ type }, wireStrength, colourMode);
     return (
-      <div key={type} style={LEGEND_ROW}>
-        <svg viewBox="0 0 22 22" width={22} height={22} style={{ flexShrink: 0 }}>
+      <div key={type} data-legend-row="" style={legendRow(f)}>
+        <svg viewBox="0 0 22 22" width={f.icon} height={f.icon} style={{ flexShrink: 0 }}>
           <LineMark pts={[{ x: 1, y: 11, gap: 0 }, { x: 21, y: 11, gap: 0 }]} w={{ type, arrows: arrows ? "end" : "none" }} look={look} stroke={look.colour} width={look.width}/>
         </svg>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>{type === "duct" ? "Duct" : "Wire"}</div>
+          <div style={legendName(f)}>{type === "duct" ? "Duct" : "Wire"}</div>
           {arrows && (
-            <div style={{ fontSize: 8, color: "#525252", marginTop: 1 }}>
+            <div style={legendSub(f)}>
               {type === "duct" ? "Arrows show the airflow direction" : "Arrow shows the direction"}
             </div>
           )}
@@ -1224,14 +1320,14 @@ function LegendLines({ wires, colourMode, wireStrength }) {
 // drawn (its colour, and its pattern if it has one), and its name. Nothing
 // when there are none. idPrefix: keeps the editor's and the print sheet's
 // pattern ids apart.
-function LegendZones({ zones, idPrefix = "zone-leg" }) {
+function LegendZones({ zones, idPrefix = "zone-leg", f = LEGEND_FITS[0] }) {
   return (zones || []).map((z) => {
     const hex = zoneColour(z.colour).hex;
     return (
-      <div key={z.id} data-legend-zone={z.id} style={LEGEND_ROW}>
-        <ZoneSwatch id={`${idPrefix}-${z.id}`} hex={hex} opacity={zoneOpacity(z)} pattern={zonePattern(z)}/>
+      <div key={z.id} data-legend-zone={z.id} data-legend-row="" style={legendRow(f)}>
+        <ZoneSwatch id={`${idPrefix}-${z.id}`} hex={hex} opacity={zoneOpacity(z)} pattern={zonePattern(z)} px={f.icon}/>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>{String(z.name).trim()}</div>
+          <div style={legendName(f)}>{String(z.name).trim()}</div>
         </div>
       </div>
     );
@@ -1244,13 +1340,13 @@ function LegendZones({ zones, idPrefix = "zone-leg" }) {
 export const legendHeight = (h) => (h && /\d\s*mm/i.test(h) && !/\btyp/i.test(h) ? `${h} typ.` : h);
 
 // The line at the foot of every drawing's legend, on screen, in print and in
-// the PDF: a layout drawing, not a design. White behind it, so a legend long
-// enough to reach it runs under it rather than through it.
+// the PDF: a layout drawing, not a design. Its own space at the foot of the
+// column (8px from the bottom, as it always sat); the entries stop above it.
 export const LAYOUT_NOTE = "Layout drawing: indicative positions only, not a design.";
 function LayoutNote() {
   return (
     <div data-layout-note="" style={{
-      position: "absolute", left: 14, right: 12, bottom: 8,
+      marginTop: 6, marginBottom: -4, flexShrink: 0,
       paddingTop: 4, borderTop: "0.5px solid #e5e5e5", background: "#ffffff",
       fontSize: 8, lineHeight: 1.3, color: "#525252",
     }}>{LAYOUT_NOTE}</div>
@@ -1258,59 +1354,48 @@ function LayoutNote() {
 }
 
 function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones = [] }) {
+  const [bodyRef, level, more] = useLegendFit(legendKey(legendItems, wires, zones));
+  const f = LEGEND_FITS[level];
   return (
-    <div style={{
-      position: "absolute",
-      left: SHEET.margin,
-      top: SHEET.margin,
-      width: SHEET.legendWidth,
-      height: SHEET.height - SHEET.margin * 2 - SHEET.titleHeight - 8,
-      borderRight: "1px solid #0a0a0a",
-      padding: "12px 12px 12px 14px",
-      overflow: "hidden",
-    }}>
+    <div style={legendColumnStyle(true)}>
       <SheetColumnHeader padL={14} padR={12} padT={12}>Electrical Legend</SheetColumnHeader>
-      {/* Blank until symbols are placed: just the heading, no prefilled text. */}
-      {legendItems.length > 0 && (
-        <div style={{ fontSize: 8.5, color: "#404040", marginBottom: 10, letterSpacing: "0.06em" }}>
-          UK ARCHITECTURAL · TO BE READ IN COLOUR
-        </div>
-      )}
+      <div ref={bodyRef} data-legend-body="" style={LEGEND_BODY}>
+        {/* Blank until symbols are placed: just the heading, no prefilled text. */}
+        {legendItems.length > 0 && (
+          <div style={{ fontSize: 8.5, color: "#404040", marginBottom: f.ukGap, letterSpacing: "0.06em" }}>
+            UK ARCHITECTURAL · TO BE READ IN COLOUR
+          </div>
+        )}
 
-      {legendItems.length === 0 && !zones.length ? null : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-          {legendItems.map(({ id, symbol, meta }) => {
-            const cols = resolveColours(id, colourMode);
-            return (
-              <div key={id} style={{
-                display: "grid",
-                gridTemplateColumns: "26px 1fr",
-                alignItems: "center",
-                gap: 6,
-                padding: "3px 0",
-                borderBottom: "0.5px solid #e5e5e5",
-              }}>
-                <svg viewBox={VIEWBOX} width={22} height={22}
-                     style={{ color: cols.body, "--feeder": cols.feeder, flexShrink: 0 }}>
-                  {symbol.svg}
-                </svg>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>
-                    {meta.description}
-                  </div>
-                  {meta.height && (
-                    <div style={{ fontSize: 8, color: "#525252", marginTop: 1 }}>
-                      {legendHeight(meta.height)}
+        {legendItems.length === 0 && !zones.length ? null : (
+          <div style={legendList(f, f.gap)}>
+            {legendItems.map(({ id, symbol, meta }) => {
+              const cols = resolveColours(id, colourMode);
+              return (
+                <div key={id} data-legend-row="" style={legendRow(f)}>
+                  <svg viewBox={VIEWBOX} width={f.icon} height={f.icon}
+                       style={{ color: cols.body, "--feeder": cols.feeder, flexShrink: 0 }}>
+                    {symbol.svg}
+                  </svg>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={legendName(f)}>
+                      {meta.description}
                     </div>
-                  )}
+                    {meta.height && (
+                      <div style={legendSub(f)}>
+                        {legendHeight(meta.height)}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-          <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
-          <LegendZones zones={zones} idPrefix="zone-leg-ed" />
-        </div>
-      )}
+              );
+            })}
+            <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} f={f} />
+            <LegendZones zones={zones} idPrefix="zone-leg-ed" f={f} />
+          </div>
+        )}
+        <LegendMore more={more} />
+      </div>
       <LayoutNote />
     </div>
   );
@@ -3730,7 +3815,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
           <td className="py-0.5 pr-1"><input value={it.item} onChange={(e) => setItem(si, it.id, "item", e.target.value)} className={`${cell} text-[12px] font-medium text-pw-ink`} placeholder="Item"/></td>
           <td className="py-0.5 pr-1">
             <button type="button" onClick={() => toggleLine(it.id)} aria-expanded={open} data-family-toggle
-              title={open ? "Close this line" : "Open this line: each type drawn, its finish and price"}
+              title={open ? "Close this line" : "Open this line: each type drawn, its range, description and price"}
               className="w-full flex items-start gap-1 text-left rounded px-1 py-1 text-[11px] text-pw-muted hover:bg-pw-teal-soft">
               <ChevronDown size={13} className={`mt-px shrink-0 text-[#22808F] dark:text-pw-teal transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden="true"/>
               <span className="min-w-0">{it.spec || "Nothing drawn yet"}</span>
@@ -3745,7 +3830,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
               <div className="flex items-center justify-end gap-0.5">
                 <span className="text-pw-muted text-[11px]">£</span>
                 <NumField value={oneValue} onChange={(v) => setFamily(si, it.id, onePatch(v))} keepBlank title={badTitle(oneValue) || "Price each"}
-                  className={`${cell} text-[12px] text-right tabular-nums${badCell(oneValue)}`} placeholder="0.00"/>
+                  className={`${cell} text-[12px] text-right tabular-nums${badCell(oneValue)}`} placeholder={!one.box && one.part.rate ? one.part.rate.toFixed(2) : "0.00"}/>
               </div>
             ) : (
               <button type="button" onClick={() => toggleLine(it.id)} title={it.qty ? "A price for each type: open the line" : "Nothing drawn yet"}
@@ -5296,44 +5381,40 @@ function PrintSheet({ meta, notes, bgImage, placed, wires, annotations, legendIt
 }
 
 function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength, zones = [] }) {
+  const [bodyRef, level, more] = useLegendFit(legendKey(legendItems, wires, zones));
+  const f = LEGEND_FITS[level];
   return (
-    <div style={{
-      position: "absolute",
-      left: SHEET.margin, top: SHEET.margin,
-      width: SHEET.legendWidth,
-      height: SHEET.height - SHEET.margin * 2 - SHEET.titleHeight - 8,
-      borderRight: "1px solid #0a0a0a",
-      padding: "12px 12px 12px 14px",
-    }}>
+    <div style={legendColumnStyle(false)}>
       <SheetColumnHeader padL={14} padR={12} padT={12}>Electrical Legend</SheetColumnHeader>
-      {legendItems.length > 0 && (
-        <div style={{ fontSize: 8.5, color: "#404040", marginBottom: 10, letterSpacing: "0.06em" }}>
-          UK ARCHITECTURAL · TO BE READ IN COLOUR
-        </div>
-      )}
-      {legendItems.map(({ id, symbol, meta }) => {
-        const cols = resolveColours(id, colourMode);
-        return (
-          <div key={id} style={{
-            display: "grid", gridTemplateColumns: "26px 1fr",
-            alignItems: "center", gap: 6, padding: "3px 0",
-            borderBottom: "0.5px solid #e5e5e5",
-          }}>
-            <svg viewBox={VIEWBOX} width={22} height={22}
-                 style={{ color: cols.body, "--feeder": cols.feeder }}>
-              {symbol.svg}
-            </svg>
-            <div>
-              <div style={{ fontSize: 9, fontWeight: 600, color: "#171717", lineHeight: 1.2 }}>
-                {meta.description}
-              </div>
-              {meta.height && <div style={{ fontSize: 8, color: "#525252", marginTop: 1 }}>{legendHeight(meta.height)}</div>}
-            </div>
+      <div ref={bodyRef} data-legend-body="" style={LEGEND_BODY}>
+        {legendItems.length > 0 && (
+          <div style={{ fontSize: 8.5, color: "#404040", marginBottom: f.ukGap, letterSpacing: "0.06em" }}>
+            UK ARCHITECTURAL · TO BE READ IN COLOUR
           </div>
-        );
-      })}
-      <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} />
-      <LegendZones zones={zones} idPrefix="zone-leg-print" />
+        )}
+        <div style={legendList(f, f.cols > 1 ? f.gap : 0)}>
+          {legendItems.map(({ id, symbol, meta }) => {
+            const cols = resolveColours(id, colourMode);
+            return (
+              <div key={id} data-legend-row="" style={legendRow(f)}>
+                <svg viewBox={VIEWBOX} width={f.icon} height={f.icon}
+                     style={{ color: cols.body, "--feeder": cols.feeder }}>
+                  {symbol.svg}
+                </svg>
+                <div style={f.cols > 1 ? { minWidth: 0 } : undefined}>
+                  <div style={legendName(f)}>
+                    {meta.description}
+                  </div>
+                  {meta.height && <div style={legendSub(f)}>{legendHeight(meta.height)}</div>}
+                </div>
+              </div>
+            );
+          })}
+          <LegendLines wires={wires} colourMode={colourMode} wireStrength={wireStrength} f={f} />
+          <LegendZones zones={zones} idPrefix="zone-leg-print" f={f} />
+        </div>
+        <LegendMore more={more} />
+      </div>
       <LayoutNote />
     </div>
   );

@@ -149,27 +149,54 @@ test("the template mistakes are fixed on grouped quotes", () => {
   assert.equal(all(WAS.buildInitialBoq(drawing([]), META, () => null, null, {})).some((it) => it.item === "Round band"), true);
 });
 
-test("a finish on each row (White unless changed); Split shares a row across finishes, each with its own price", () => {
+test("every row has a Product / range and a Description; Split shares a row across parts, each with its own range, description, count and price", () => {
   let boq = NOW.buildInitialBoq(drawing([...times("sock_dso_ll", 4), "sock_sso_ll"]), META, () => null, null, {});
   boq = edit(boq, "socket", { prices: { double: 12, single: 9 } });
   assert.equal(OUT.lineTotal(fam(boq, "socket")), 4 * 12 + 9);
-  // The whole double row in black nickel, at its own price.
-  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "black_nickel" }] } }, finishPrices: { double: { black_nickel: 16 } } });
-  assert.equal(fam(boq, "socket").spec, "1 single, 4 double in black nickel");
+  assert.equal(fam(boq, "socket").spec, "1 single, 4 double"); // nothing typed: as before
+  // The whole double row in one range, with a description and its own price.
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ range: "Black nickel – Knightsbridge", desc: "2G switched" }] } }, rangePrices: { double: { "Black nickel – Knightsbridge": 16 } } });
+  assert.equal(fam(boq, "socket").spec, "1 single; 4 double – 2G switched – Black nickel – Knightsbridge");
   assert.equal(OUT.lineTotal(fam(boq, "socket")), 4 * 16 + 9);
-  // Split: 3 White, 1 Brushed chrome (no price of its own yet: the White one).
-  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "white" }, { finish: "brushed_chrome", qty: "1" }] } } });
-  let rows = FAM.familyRows(fam(boq, "socket"), boq.counts);
-  assert.deepEqual(rows.find((r) => r.t === "double").parts.map((p) => [p.finishName, p.qty, p.rate]), [["White", 3, 12], ["Brushed chrome", 1, 12]]);
-  assert.equal(fam(boq, "socket").spec, "1 single, 4 double (3 white, 1 brushed chrome)");
-  boq = edit(boq, "socket", (it) => FAM.pricePatch(it, "double", { finish: "brushed_chrome" }, "15"));
+  // Split: 3 White – Click Mode, 1 Brushed chrome (no price of its own yet: the type's).
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ range: "White – Click Mode", desc: "" }, { range: "Brushed chrome", desc: "", qty: "1" }] } } });
+  const rows = FAM.familyRows(fam(boq, "socket"), boq.counts);
+  assert.deepEqual(rows.find((r) => r.t === "double").parts.map((p) => [p.range, p.qty, p.rate]), [["White – Click Mode", 3, 12], ["Brushed chrome", 1, 12]]);
+  assert.equal(fam(boq, "socket").spec, "1 single; 3 double – White – Click Mode; 1 double – Brushed chrome");
+  // A range's price, whatever the case it's typed in.
+  boq = edit(boq, "socket", (it) => FAM.pricePatch(it, "double", { range: "brushed CHROME" }, "15"));
   assert.equal(OUT.lineTotal(fam(boq, "socket")), 3 * 12 + 15 + 9);
-  // Other: a finish typed by hand.
-  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "white" }, { finish: "other", other: "Satin brass", qty: "2" }] } } });
-  assert.equal(fam(boq, "socket").spec, "1 single, 4 double (2 white, 2 satin brass)");
-  // Not on families that have no finish (exit signs, downlights...).
-  assert.equal(FAM.FAMILIES.exit.finish, false);
-  assert.equal(FAM.FAMILIES.downlight.finish, false);
+  assert.equal(FAM.priceValue(fam(boq, "socket"), "double", { range: "Brushed Chrome" }), "15");
+  // No range: the type's own price box.
+  assert.deepEqual(FAM.pricePatch(fam(boq, "socket"), "double", {}, "13").prices, { double: "13", single: 9 });
+  // Every family, not only accessories: a downlight row and an exit sign row.
+  boq = NOW.buildInitialBoq(drawing(["lt_downlight", "lt_downlight_ip", ...times("em_exit_l", 2), "em_exit_r"]), META, () => null, null, {});
+  boq = edit(boq, "downlight", { rows: { dl: { parts: [{ range: "Collingwood H2 Pro", desc: "IP65, fire-rated" }] } } });
+  assert.equal(fam(boq, "downlight").spec, "1 standard, 1 IP-rated – IP65, fire-rated – Collingwood H2 Pro");
+  boq = edit(boq, "exit", { rows: { sign: { parts: [{ range: "Maintained", desc: "" }, { range: "Non-maintained", qty: "1" }] } } });
+  assert.equal(fam(boq, "exit").spec, "2 left, 1 right: 2 – Maintained; 1 – Non-maintained");
+});
+
+test("a quote saved with finishes: each finish reads as the range of that name, at the same price, with the same totals", () => {
+  let boq = NOW.buildInitialBoq(drawing([...times("sock_dso_ll", 4), "sock_sso_ll"]), META, () => null, null, {});
+  // As the Finish dropdown saved them: the double row split White / Brushed chrome / a typed Other.
+  boq = edit(boq, "socket", {
+    prices: { double: 12, single: 9 },
+    finishPrices: { double: { brushed_chrome: 15, "other:satin brass": 20 } },
+    rows: { double: { parts: [{ finish: "white" }, { finish: "brushed_chrome", qty: "1" }, { finish: "other", other: "Satin Brass", qty: "1" }] } },
+  });
+  const parts = FAM.familyRows(fam(boq, "socket"), boq.counts).find((r) => r.t === "double").parts;
+  assert.deepEqual(parts.map((p) => [p.range, p.qty, p.rate]), [["White", 2, 12], ["Brushed chrome", 1, 15], ["Satin Brass", 1, 20]]);
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 2 * 12 + 15 + 20 + 9); // the total it always had
+  assert.equal(fam(boq, "socket").spec, "1 single; 2 double – White; 1 double – Brushed chrome; 1 double – Satin Brass");
+  // Its price boxes: each finish's own price, under its name.
+  assert.equal(FAM.priceValue(fam(boq, "socket"), "double", { finish: "brushed_chrome" }), 15);
+  assert.equal(FAM.priceValue(fam(boq, "socket"), "double", { range: "satin brass" }), 20);
+  // A finish part changed on screen is saved as a range of the same name.
+  assert.deepEqual(FAM.toPart({ finish: "black_nickel", qty: "2" }), { range: "Black nickel", desc: "", qty: "2" });
+  // The old line's only part in a finish: same as a range.
+  const one = edit(boq, "socket", { rows: { double: { parts: [{ finish: "brushed_chrome" }] } } });
+  assert.equal(OUT.lineTotal(fam(one, "socket")), 4 * 15 + 9);
 });
 
 test("+ Add type: a type that isn't drawn, with a typed count", () => {
@@ -263,17 +290,27 @@ test("presets saved in the old shape open grouped, with their prices on the righ
   assert.equal(ed.flatMap((s) => s.items).find((i) => i.item === "Dimmer switch").sf, "sw_dimmer");
 });
 
-test("prices for each type, and for a type in a finish, save with the presets; a new quote starts with them", () => {
+test("prices for each type, and for a type in a Product / range, save with the presets; a new quote starts with them; old finish prices carry over by name", () => {
   const ed = NOW.templateForEditing(null);
   const s = ed.flatMap((x) => x.items).find((i) => i.family === "socket");
   s.prices = { double: "12.50", single: "", double_usb: "abc" };
-  s.finishPrices = { double: { brushed_chrome: "15", polished_chrome: "" } };
+  s.rangePrices = { double: { "Brushed chrome – Knightsbridge": "15", "": "4", "White": "" } };
   const saved = NOW.templateForSaving(ed).flatMap((x) => x.items).find((i) => i.family === "socket");
-  assert.deepEqual(saved, { family: "socket", item: "Socket outlets", prices: { double: 12.5 }, finishPrices: { double: { brushed_chrome: 15 } } });
+  assert.deepEqual(saved, { family: "socket", item: "Socket outlets", prices: { double: 12.5 }, rangePrices: { double: { "Brushed chrome – Knightsbridge": 15 } } });
   let boq = NOW.buildInitialBoq(drawing(times("sock_dso_ll", 3)), META, () => null, NOW.templateForSaving(ed), {});
   assert.equal(OUT.lineTotal(fam(boq, "socket")), 3 * 12.5);
-  boq = edit(boq, "socket", { rows: { double: { parts: [{ finish: "white" }, { finish: "brushed_chrome", qty: "1" }] } } });
-  assert.equal(OUT.lineTotal(fam(boq, "socket")), 2 * 12.5 + 15); // the preset price for brushed chrome
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ range: "White" }, { range: "brushed chrome – knightsbridge", qty: "1" }] } } });
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 2 * 12.5 + 15); // the preset price for that range
+  // Presets saved with finish prices: they show, save and price under their colour's name.
+  const old = [{ key: "secondfix", title: "Second fix", items: [{ family: "socket", item: "Socket outlets", prices: { double: 12 }, finishPrices: { double: { brushed_chrome: 15, "other:satin brass": 20 } } }] }];
+  const edOld = NOW.templateForEditing(old).flatMap((x) => x.items).find((i) => i.family === "socket");
+  assert.deepEqual(edOld.rangePrices, { double: { "Brushed chrome": 15, "Satin brass": 20 } });
+  assert.equal(edOld.finishPrices, undefined);
+  boq = NOW.buildInitialBoq(drawing(times("sock_dso_ll", 2)), META, () => null, old, {});
+  boq = edit(boq, "socket", { rows: { double: { parts: [{ range: "Brushed Chrome" }] } } });
+  assert.equal(OUT.lineTotal(fam(boq, "socket")), 2 * 15);
+  // Downlights and every other family keep range prices too.
+  assert.deepEqual(FAM.cleanFamilyFields({ family: "downlight", item: "Downlights", rangePrices: { dl: { "Collingwood H2 Pro": "22" } } }).rangePrices, { dl: { "Collingwood H2 Pro": 22 } });
 });
 
 test("a new drawing's copy of the presets is the presets only (no quote-wide settings any more)", () => {
@@ -361,7 +398,7 @@ test("the Quote screen: Switch to grouped quote only on an old quote, with a pre
   assert.match(dialog, /data-switch-totals/);
 });
 
-test("no dropdown options and no whole-quote settings: only types, finishes and prices", () => {
+test("no dropdown options and no whole-quote settings: only types, ranges, descriptions and prices", () => {
   const q = src("components/SheetParts.jsx");
   assert.doesNotMatch(q, /data-quote-settings|data-preset-settings|SETTINGS\.map|boxMaterial|optRates/);
   const lib = src("lib/quoteFamilies.js");
@@ -369,7 +406,7 @@ test("no dropdown options and no whole-quote settings: only types, finishes and 
   const panel = src("components/quote/FamilyPanel.jsx");
   assert.match(panel, />Split<\/button>/);
   assert.match(panel, /<Plus size=\{12\} \/> Add type<\/button>/);
-  // Finishes: White, Brushed chrome, Polished chrome, Black nickel, Antique brass, Screwless white, Other.
+  // The old finishes: now only offered as ranges' names (and how a saved finish reads).
   assert.deepEqual(FAM.FINISHES.map((f) => f.label), ["White", "Brushed chrome", "Polished chrome", "Black nickel", "Antique brass", "Screwless white", "Other"]);
 });
 

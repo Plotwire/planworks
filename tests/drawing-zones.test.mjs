@@ -116,7 +116,7 @@ test("under everything else, on screen and in print; nothing at all on a floor w
   assert.match(mark, /\{\.\.\.fillOf\(s, id\)\} stroke=\{s\.hex\} strokeWidth=\{ZONE\.stroke\}/);
   assert.ok(mark.indexOf("data-zone-label") > mark.indexOf("data-zone-id"));
   // The legend lists a ticked zone after the lines; nothing when none are.
-  assert.match(sp, /<LegendLines wires=\{wires\} colourMode=\{colourMode\} wireStrength=\{wireStrength\} \/>\n\s+<LegendZones zones=\{zones\} idPrefix="zone-leg-(ed|print)" \/>/);
+  assert.match(sp, /<LegendLines wires=\{wires\} colourMode=\{colourMode\} wireStrength=\{wireStrength\} f=\{f\} \/>\n\s+<LegendZones zones=\{zones\} idPrefix="zone-leg-(ed|print)" f=\{f\} \/>/);
   assert.match(sp, /\{legendItems\.length === 0 && !zones\.length \? null : \(/);
   assert.equal((sp.match(/zones=\{legendZones\(annotations\)\}/g) || []).length, 2, "the editor's legend and the print sheet's");
 });

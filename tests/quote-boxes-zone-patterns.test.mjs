@@ -117,7 +117,7 @@ test("the pattern is on the zone, its legend square, the pickers and the shape b
   assert.match(mark, /\{patterned\.length > 0 && \(\n\s+<defs>/);
   assert.match(mark, /\{pattern !== "plain" && <defs><ZonePatternDef id=\{id\}/);
   const sp = src("components/SheetParts.jsx");
-  assert.match(sp, /<ZoneSwatch id=\{`\$\{idPrefix\}-\$\{z\.id\}`\} hex=\{hex\} opacity=\{zoneOpacity\(z\)\} pattern=\{zonePattern\(z\)\}\/>/);
+  assert.match(sp, /<ZoneSwatch id=\{`\$\{idPrefix\}-\$\{z\.id\}`\} hex=\{hex\} opacity=\{zoneOpacity\(z\)\} pattern=\{zonePattern\(z\)\} px=\{f\.icon\}\/>/);
   // The editor and the print sheet keep their pattern ids apart (both can be on the page).
   assert.match(sp, /idPrefix="zone-pat-ed"/);
   assert.match(sp, /idPrefix="zone-pat-print"/);
