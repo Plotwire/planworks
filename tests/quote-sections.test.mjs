@@ -160,7 +160,7 @@ test("the screens: Split beside each row's type; sections fold; empty ones hidde
   const panel = src("components/quote/FamilyPanel.jsx");
   // Split is in the type cell, not by the price: right after the count.
   const rows = panel.slice(panel.indexOf("function QuoteRows"), panel.indexOf("function BoxTypePick"));
-  const typeCell = rows.slice(rows.indexOf("{i === 0 ? ("), rows.indexOf("{def.finish && (\n                  <td"));
+  const typeCell = rows.slice(rows.indexOf("{i === 0 ? ("), rows.indexOf("data-range"));
   assert.match(typeCell, /data-split/);
   const boxes = panel.slice(panel.indexOf("function QuoteBoxes"), panel.indexOf("// ---- The Presets page"));
   assert.match(boxes, /data-split/);

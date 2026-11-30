@@ -3,22 +3,25 @@
 import React, { useState } from "react";
 import { Plus, X } from "lucide-react";
 import {
-  FAMILIES, FINISHES, DEFAULT_FINISH, BOX_GANGS, BOX_DEPTHS, BOX_MATERIALS, DEFAULT_MATERIAL, PRESET_BOX_TYPES,
-  badPrice, familyRows, backBoxRows, boxShare, partsOf, priceValue, pricePatch, boxKey, boxLabel, parseBoxKey,
+  FAMILIES, BOX_GANGS, BOX_DEPTHS, BOX_MATERIALS, DEFAULT_MATERIAL, PRESET_BOX_TYPES, RANGE_MAX, DESC_MAX,
+  badPrice, price, familyRows, backBoxRows, boxShare, partsOf, partRange, toPart, priceValue, pricePatch, boxKey, boxLabel, parseBoxKey,
+  cleanText, rangeKey, rangeSuggestions, rememberRange,
 } from "@/lib/quoteFamilies";
+import { useApp } from "@/components/AppShell";
 
 /* ============================================================================
  * FAMILY PANEL -- a family line opened up (lib/quoteFamilies.js).
  * On the Quote screen (components/SheetParts BillOfQuantities):
  *   - only what's drawn: one row per type ("Double x4"), with its price each;
  *     labels that don't change the price in brackets ("2 left, 2 right");
- *   - accessories: a Finish on each row (White unless changed), and Split to
- *     share the row's count across finishes, each with its own price;
+ *   - every row: a Product / range and a Description, typed or picked (the
+ *     account's ranges are offered as you type), and Split to share the row's
+ *     count across parts, each with its own range, description and price;
  *   - "+ Add type" for a type that isn't drawn (rare), with a count;
  *   - Back boxes: a list by box type, counted from the accessories drawn;
  *     each row's type and count can be changed, and rows added.
  * On the Presets page (BoqTemplateEditor, presets): every type with its price,
- * and a price for a type in a finish if wanted.
+ * and a price for a type in a Product / range if wanted.
  * Plotwire never chooses: it counts what's drawn and prices what's typed.
  * ========================================================================= */
 
@@ -27,7 +30,6 @@ const inp = "bg-pw-surface ring-1 ring-pw-line rounded-md px-1.5 py-1 outline-no
 const sel = "h-7 max-w-full rounded-md bg-pw-surface ring-1 ring-pw-line px-1.5 text-[12px] text-pw-ink outline-none focus:ring-2 focus:ring-[#3FB7C9]/50";
 const link = "inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#22808F] dark:text-pw-teal hover:underline";
 const th = "py-1 pr-2 text-left text-[9px] uppercase tracking-wider text-pw-muted font-semibold";
-const NAMED = FINISHES.filter((f) => f.key !== "other");
 
 function PriceBox({ value, onChange, label, placeholder = "—" }) {
   const bad = badPrice(value);
@@ -64,20 +66,41 @@ export default function FamilyPanel({ line, boq = null, onChange, presets = fals
 }
 
 // ---- The Quote screen: only what's drawn ------------------------------------------
+// The ranges offered as a Product / range is typed (lib/quoteFamilies.js
+// rangeSuggestions), and remembering a new one for the account when its box
+// is left. Offered only: Plotwire never fills a range in.
+function useRanges(line) {
+  const { boqPrefs, saveBoqPrefs } = useApp();
+  const mine = (boqPrefs && boqPrefs.ranges) || [];
+  const remember = (v) => {
+    const next = rememberRange(mine, v);
+    if (next !== mine && saveBoqPrefs) saveBoqPrefs({ ranges: next });
+  };
+  return { suggestions: rangeSuggestions(mine, line), remember };
+}
+function RangeList({ id, suggestions }) {
+  return <datalist id={id}>{suggestions.map((n) => <option key={n} value={n} />)}</datalist>;
+}
+const listIdOf = (line, where) => `pw-ranges-${where}-${String(line.id || line.family).replace(/[^\w-]/g, "")}`;
+
+// Every row: its type and count; then, for each part (one unless split), its
+// Product / range, Description, price each and total. Split shares the row's
+// count across parts; the first part takes whatever's left.
 function QuoteRows({ line, def, counts, onChange }) {
   const [adding, setAdding] = useState(false);
+  const { suggestions, remember } = useRanges(line);
+  const listId = listIdOf(line, "q");
   const rows = familyRows(line, counts);
   const shown = new Set(rows.map((r) => r.t));
   const addable = def.types.filter((t) => !shown.has(t.key));
   const setParts = (t, parts) => onChange({ rows: { ...(line.rows || {}), [t]: { parts } } });
-  const split = (t) => {
-    const parts = partsOf(line, t);
-    const used = new Set(parts.map((p) => p.finish));
-    const next = NAMED.find((f) => !used.has(f.key)) || NAMED[1];
-    setParts(t, [...parts, { finish: next.key, qty: "1" }]);
-  };
-  const editPart = (t, i, patch) => setParts(t, partsOf(line, t).map((p, k) => (k === i ? { ...p, ...patch } : p)));
+  const split = (t) => setParts(t, [...partsOf(line, t).map(toPart), { range: "", desc: "", qty: "1" }]);
+  // A part as saved (a finish saved before ranges becomes its range by name).
+  const editPart = (t, i, patch) => setParts(t, partsOf(line, t).map((p, k) => (k === i ? { ...toPart(p), ...patch } : p)));
   const dropPart = (t, i) => setParts(t, partsOf(line, t).filter((_, k) => k !== i));
+  // What's in a part's boxes: as typed (spaces and all) once typed.
+  const rawOf = (t, i) => partsOf(line, t)[i] || {};
+  const rangeText = (t, i) => { const p = rawOf(t, i); return typeof p.range === "string" ? p.range : partRange(p); };
   const addType = (t) => {
     if (!t) return;
     onChange({ added: [...(line.added || []), t], typed: { ...(line.typed || {}), [t]: "1" } });
@@ -97,60 +120,66 @@ function QuoteRows({ line, def, counts, onChange }) {
           <thead>
             <tr>
               <th className={th}>Type</th>
-              {def.finish && <th className={th}>Finish</th>}
+              <th className={th}>Product / range</th>
+              <th className={th}>Description</th>
               <th className={`${th} text-right`}>Price each</th>
               <th className={`${th} text-right w-20`}>Total</th>
               <th className="w-8"></th>
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => r.parts.map((p, i) => (
-              <tr key={`${r.t}-${i}`} className={i === 0 ? "border-t border-pw-line-2" : ""} data-family-row={r.t}>
-                <td className="py-1 pr-2 align-middle">
-                  {i === 0 ? (
-                    <span className="inline-flex flex-wrap items-center gap-x-1.5">
-                      <span className="font-medium text-pw-ink">{r.label}</span>
-                      {r.added
-                        ? <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(line.typed || {})[r.t]} onChange={(v) => onChange({ typed: { ...(line.typed || {}), [r.t]: v } })} label={`How many ${r.label}`} /></span>
-                        : <span className="tabular-nums text-pw-ink">&times;{r.count}</span>}
-                      {r.type.sub && r.subs.length > 0 && <span className="text-pw-muted text-[11px]">({r.subs.join(", ")})</span>}
-                      {/* Split sits by the type it splits (by the price, it read like splitting the price). */}
-                      {def.finish && <button type="button" onClick={() => split(r.t)} className={`${link} ml-1`} data-split title={`Share the ${r.count} across finishes`}>Split</button>}
-                    </span>
-                  ) : <span className="pl-3 text-pw-muted" aria-hidden="true">&#8627;</span>}
-                </td>
-                {def.finish && (
+            {rows.map((r) => r.parts.map((p, i) => {
+              const what = `${r.label}${r.parts.length > 1 ? ` (part ${i + 1})` : ""}`;
+              return (
+                <tr key={`${r.t}-${i}`} className={i === 0 ? "border-t border-pw-line-2" : ""} data-family-row={r.t} data-family-part={i}>
                   <td className="py-1 pr-2 align-middle">
-                    <span className="inline-flex flex-wrap items-center gap-1.5">
-                      <select value={FINISHES.some((f) => f.key === p.finish) ? p.finish : DEFAULT_FINISH} onChange={(e) => editPart(r.t, i, { finish: e.target.value })}
-                        aria-label={`Finish for ${r.label}`} className={sel}>
-                        {FINISHES.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-                      </select>
-                      {p.finish === "other" && (
-                        <input value={p.other || ""} onChange={(e) => editPart(r.t, i, { other: e.target.value })} placeholder="Finish name" aria-label="Finish name"
-                          className={`${inp} w-28 text-[12px]`} />
-                      )}
-                      {r.parts.length > 1 && (i === 0
-                        ? <span className="text-pw-muted tabular-nums" title={`The rest of the ${r.count}`}>&times;{p.qty}</span>
-                        : <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(partsOf(line, r.t)[i] || {}).qty} onChange={(v) => editPart(r.t, i, { qty: v })} label={`How many in ${p.finishName}`} /></span>)}
-                    </span>
+                    {i === 0 ? (
+                      <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                        <span className="font-medium text-pw-ink">{r.label}</span>
+                        {r.added
+                          ? <span className="inline-flex items-center gap-1 text-pw-muted">&times;<CountBox value={(line.typed || {})[r.t]} onChange={(v) => onChange({ typed: { ...(line.typed || {}), [r.t]: v } })} label={`How many ${r.label}`} /></span>
+                          : <span className="tabular-nums text-pw-ink">&times;{r.count}</span>}
+                        {r.type.sub && r.subs.length > 0 && <span className="text-pw-muted text-[11px]">({r.subs.join(", ")})</span>}
+                        {/* Split sits by the type it splits (by the price, it read like splitting the price). */}
+                        <button type="button" onClick={() => split(r.t)} className={`${link} ml-1`} data-split title={`Share the ${r.count} across ranges or descriptions`}>Split</button>
+                        {r.parts.length > 1 && (r.over
+                          ? <span data-part-left className="text-[11px] font-semibold text-amber-700 dark:text-amber-300" title="The split parts below add up to more than this row's count">split parts add up to more than {r.count}</span>
+                          : <span data-part-left className="text-[11px] text-pw-muted tabular-nums" title={`${r.count} in all, less the parts split off below`}>{p.qty} left of {r.count}</span>)}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 pl-3 text-pw-muted">
+                        <span aria-hidden="true">&#8627;</span>&times;
+                        <CountBox value={rawOf(r.t, i).qty} onChange={(v) => editPart(r.t, i, { qty: v })} label={`How many ${r.label} in part ${i + 1}`} />
+                      </span>
+                    )}
                   </td>
-                )}
-                <td className="py-1 pr-2 text-right align-middle">
-                  <PriceBox value={priceValue(line, r.t, p)} onChange={(v) => onChange(pricePatch(line, r.t, p, v))}
-                    label={`Price each for ${r.label}${p.finishKey !== DEFAULT_FINISH ? `, ${p.finishName}` : ""}`}
-                    placeholder={p.finishKey !== DEFAULT_FINISH && r.parts[0].rate ? gbp(r.parts[0].rate).slice(1) : "—"} />
-                </td>
-                <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink align-middle">{gbp(p.qty * p.rate)}</td>
-                <td className="py-1 text-right align-middle whitespace-nowrap">
-                  {i > 0 && <IconX onClick={() => dropPart(r.t, i)} label={`Remove ${p.finishName}`} />}
-                  {i === 0 && r.added && <IconX onClick={() => removeAdded(r.t)} label={`Remove ${r.label}`} />}
-                </td>
-              </tr>
-            )))}
+                  <td className="py-1 pr-2 align-middle">
+                    <input list={listId} value={rangeText(r.t, i)} maxLength={RANGE_MAX} onChange={(e) => editPart(r.t, i, { range: e.target.value })}
+                      onBlur={(e) => remember(e.target.value)} placeholder="Type or pick" aria-label={`Product / range for ${what}`} data-range
+                      className={`${inp} w-full min-w-[7rem] text-[12px]`} />
+                  </td>
+                  <td className="py-1 pr-2 align-middle">
+                    <input value={rawOf(r.t, i).desc || ""} maxLength={DESC_MAX} onChange={(e) => editPart(r.t, i, { desc: e.target.value })}
+                      placeholder="Size, type, notes" aria-label={`Description for ${what}`} data-desc
+                      className={`${inp} w-full min-w-[7rem] text-[12px]`} />
+                  </td>
+                  <td className="py-1 pr-2 text-right align-middle">
+                    <PriceBox value={priceValue(line, r.t, p)} onChange={(v) => onChange(pricePatch(line, r.t, p, v))}
+                      label={`Price each for ${r.label}${p.range ? `, ${p.range}` : ""}`}
+                      placeholder={p.range && price((line.prices || {})[r.t]) ? gbp(price(line.prices[r.t])).slice(1) : "—"} />
+                  </td>
+                  <td className="py-1 pr-2 text-right tabular-nums font-semibold text-pw-ink align-middle">{gbp(p.qty * p.rate)}</td>
+                  <td className="py-1 text-right align-middle whitespace-nowrap">
+                    {i > 0 && <IconX onClick={() => dropPart(r.t, i)} label={`Remove part ${i + 1} of ${r.label}`} />}
+                    {i === 0 && r.added && <IconX onClick={() => removeAdded(r.t)} label={`Remove ${r.label}`} />}
+                  </td>
+                </tr>
+              );
+            }))}
           </tbody>
         </table>
       )}
+      <RangeList id={listId} suggestions={suggestions} />
       {addable.length > 0 && (
         <div className="mt-1.5">
           {adding ? (
@@ -291,57 +320,79 @@ function QuoteBoxes({ line, counts, onChange }) {
 }
 
 // ---- The Presets page: every type, to set its price ------------------------------
-function PresetTypes({ line, def, onChange }) {
-  const fp = line.finishPrices || {};
-  const setFinishPrices = (t, byFinish) => onChange({ finishPrices: { ...fp, [t]: byFinish } });
-  const addFinish = (t) => {
-    const have = fp[t] || {};
-    const next = NAMED.find((f) => f.key !== DEFAULT_FINISH && !(f.key in have));
-    if (next) setFinishPrices(t, { ...have, [next.key]: "" });
-  };
-  const renameFinish = (t, from, to) => {
-    const entries = Object.entries(fp[t] || {}).map(([k, v]) => (k === from ? [to, v] : [k, v]));
-    setFinishPrices(t, Object.fromEntries(entries));
+// A range's name in its price row: changed when its box is left (so typing
+// never merges two rows); left as it was when blank or already on this type.
+function RangeName({ name, taken, onRename, label, listId, remember }) {
+  const [text, setText] = useState(name);
+  const [was, setWas] = useState(name);
+  if (was !== name) { setWas(name); setText(name); }
+  const commit = () => {
+    const n = cleanText(text, RANGE_MAX);
+    if (n && n !== name && !taken.some((x) => x !== name && rangeKey(x) === n.toLowerCase())) { onRename(n); remember(n); } else setText(name);
   };
   return (
-    <table className="w-full border-collapse">
-      <thead>
-        <tr><th className={th}>Type</th><th className={`${th} text-right`}>Price each</th><th className="w-28"></th></tr>
-      </thead>
-      <tbody>
-        {def.types.map((t) => (
-          <React.Fragment key={t.key}>
-            <tr className="border-t border-pw-line-2" data-family-row={t.key}>
-              <td className="py-1 pr-2 font-medium text-pw-ink">{t.label}{def.finish && <span className="font-normal text-pw-muted"> (White)</span>}</td>
-              <td className="py-1 pr-2 text-right">
-                <PriceBox value={(line.prices || {})[t.key] ?? ""} onChange={(v) => onChange({ prices: { ...(line.prices || {}), [t.key]: v } })} label={`Price each for ${t.label}`} />
-              </td>
-              <td className="py-1 text-right">
-                {def.finish && Object.keys(fp[t.key] || {}).length < NAMED.length - 1 && (
-                  <button type="button" onClick={() => addFinish(t.key)} className={link}><Plus size={12} /> Finish price</button>
-                )}
-              </td>
-            </tr>
-            {Object.entries(fp[t.key] || {}).map(([fk, v], i) => (
-              <tr key={`${t.key}-${i}`}>
-                <td className="py-1 pr-2 pl-3">
-                  <span className="text-pw-muted mr-1" aria-hidden="true">&#8627;</span>
-                  <select value={fk} onChange={(e) => renameFinish(t.key, fk, e.target.value)} aria-label={`Finish for ${t.label}`} className={sel}>
-                    {NAMED.filter((f) => f.key !== DEFAULT_FINISH && (f.key === fk || !(f.key in (fp[t.key] || {})))).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
-                  </select>
-                </td>
+    <input list={listId} value={text} maxLength={RANGE_MAX} autoFocus={!name} onChange={(e) => setText(e.target.value)} onBlur={commit}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} placeholder="Type or pick" aria-label={label} data-range
+      className={`${inp} w-full min-w-[8rem] text-[12px]`} />
+  );
+}
+
+// Every type with its price; and, if wanted, a price for a type in a Product
+// / range, used when that range is typed or picked on a quote (any other
+// range takes the type's price).
+function PresetTypes({ line, def, onChange }) {
+  const { suggestions, remember } = useRanges(line);
+  const listId = listIdOf(line, "p");
+  const rp = line.rangePrices || {};
+  const setRangePrices = (t, byRange) => onChange({ rangePrices: { ...rp, [t]: byRange } });
+  // A new range price: a blank name to type (one at a time).
+  const addRange = (t) => { const have = rp[t] || {}; if (!("" in have)) setRangePrices(t, { ...have, "": "" }); };
+  const renameRange = (t, from, to) => setRangePrices(t, Object.fromEntries(Object.entries(rp[t] || {}).map(([k, v]) => (k === from ? [to, v] : [k, v]))));
+  const dropRange = (t, k) => setRangePrices(t, Object.fromEntries(Object.entries(rp[t] || {}).filter(([x]) => x !== k)));
+  return (
+    <div>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr><th className={th}>Type</th><th className={`${th} text-right`}>Price each</th><th className="w-32"></th></tr>
+        </thead>
+        <tbody>
+          {def.types.map((t) => (
+            <React.Fragment key={t.key}>
+              <tr className="border-t border-pw-line-2" data-family-row={t.key}>
+                <td className="py-1 pr-2 font-medium text-pw-ink">{t.label}</td>
                 <td className="py-1 pr-2 text-right">
-                  <PriceBox value={v} onChange={(x) => setFinishPrices(t.key, { ...(fp[t.key] || {}), [fk]: x })} label={`Price each for ${t.label} in ${fk}`} />
+                  <PriceBox value={(line.prices || {})[t.key] ?? ""} onChange={(v) => onChange({ prices: { ...(line.prices || {}), [t.key]: v } })} label={`Price each for ${t.label}`} />
                 </td>
                 <td className="py-1 text-right">
-                  <IconX onClick={() => setFinishPrices(t.key, Object.fromEntries(Object.entries(fp[t.key] || {}).filter(([k]) => k !== fk)))} label="Remove this finish price" />
+                  {!("" in (rp[t.key] || {})) && (
+                    <button type="button" onClick={() => addRange(t.key)} className={link} data-add-range><Plus size={12} /> Range price</button>
+                  )}
                 </td>
               </tr>
-            ))}
-          </React.Fragment>
-        ))}
-      </tbody>
-    </table>
+              {Object.entries(rp[t.key] || {}).map(([k, v]) => (
+                <tr key={`${t.key}-${k}`} data-range-row={t.key}>
+                  <td className="py-1 pr-2 pl-3">
+                    <span className="inline-flex w-full items-center gap-1">
+                      <span className="text-pw-muted" aria-hidden="true">&#8627;</span>
+                      <RangeName name={k} taken={Object.keys(rp[t.key] || {})} onRename={(n) => renameRange(t.key, k, n)} remember={remember}
+                        label={`Product / range for ${t.label}`} listId={listId} />
+                    </span>
+                  </td>
+                  <td className="py-1 pr-2 text-right">
+                    <PriceBox value={v} onChange={(x) => setRangePrices(t.key, { ...(rp[t.key] || {}), [k]: x })} label={`Price each for ${t.label}${k ? ` in ${k}` : ""}`} />
+                  </td>
+                  <td className="py-1 text-right">
+                    <IconX onClick={() => dropRange(t.key, k)} label="Remove this range price" />
+                  </td>
+                </tr>
+              ))}
+            </React.Fragment>
+          ))}
+        </tbody>
+      </table>
+      <RangeList id={listId} suggestions={suggestions} />
+      <p className="mt-1.5 text-[11px] text-pw-muted">A range price is used when that Product / range is typed or picked on a quote; any other range takes the type&rsquo;s price.</p>
+    </div>
   );
 }
 

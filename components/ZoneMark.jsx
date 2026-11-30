@@ -27,11 +27,11 @@ const fillOf = (s, id) => (s.pattern === "plain" ? { fill: s.hex, fillOpacity: s
 /* A small square of a zone's colour and pattern, as on the drawing: the
  * legend's square and the pattern pickers. A plain one is drawn exactly as
  * the legend's square always was. */
-export function ZoneSwatch({ id, hex, opacity = ZONE.opacity, pattern = "plain", size = 22, box = 16, stroke = ZONE.stroke, scale = 0.55 }) {
+export function ZoneSwatch({ id, hex, opacity = ZONE.opacity, pattern = "plain", size = 22, box = 16, stroke = ZONE.stroke, scale = 0.55, px = size }) {
   const at = (size - box) / 2;
   const s = { hex, opacity, pattern };
   return (
-    <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} style={{ flexShrink: 0 }}>
+    <svg viewBox={`0 0 ${size} ${size}`} width={px} height={px} style={{ flexShrink: 0 }}>
       {pattern !== "plain" && <defs><ZonePatternDef id={id} hex={hex} opacity={opacity} pattern={pattern} scale={scale}/></defs>}
       <rect x={at} y={at} width={box} height={box} {...fillOf(s, id)} stroke={hex} strokeWidth={stroke}/>
     </svg>
