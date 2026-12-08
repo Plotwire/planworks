@@ -57,7 +57,7 @@ for (const id of originalIds) {
 }
 for (const s of newer) {
   if (!/^[a-z]{2}_[a-z0-9_]+$/.test(s.id)) warn(`${s.id}: id style`);
-  if (!s.height) warn(`${s.id}: no mounting height`);
+  if (!s.height && s.category !== "shapes") warn(`${s.id}: no mounting height`);
 }
 
 // 2. Print safety and extent

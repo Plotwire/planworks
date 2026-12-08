@@ -119,7 +119,7 @@ export default function SymbolLibrary({ onClose, modal = false }) {
 
   /* ---- What shows ---------------------------------------------------------- */
   const q = query.trim().toLowerCase();
-  const matches = (s) => !q || [s.name, s.code, SYMBOL_META[s.id]?.description, s.materials].some((t) => String(t || "").toLowerCase().includes(q));
+  const matches = (s) => !q || [s.name, s.code, SYMBOL_META[s.id]?.description, s.materials, s.searchWords].some((t) => String(t || "").toLowerCase().includes(q));
   const visible = symbols.filter((s) => (cat === "all" || s.category === cat) && matches(s));
   const sections = LIBRARY_CATEGORIES
     .map((c) => ({ ...c, items: visible.filter((s) => s.category === c.key) }))

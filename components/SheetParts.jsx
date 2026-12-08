@@ -11,7 +11,7 @@ import {
   Crop, Info, BoxSelect, AirVent, ArrowLeft, Eye, EyeOff, MessageSquareDashed, Pentagon,
 } from "lucide-react";
 import {
-  SYMBOLS, SYMBOL_META, CATEGORY_COLOURS, VIEWBOX,
+  SYMBOLS, SYMBOL_META, CATEGORY_COLOURS, VIEWBOX, LIBRARY_CATEGORIES,
   findSymbol, findCategory, resolveColours,
 } from "@/lib/symbols.jsx";
 import { pickerGroups, librarySymbols, picksFromSettings } from "@/lib/symbolLibrary";
@@ -25,7 +25,9 @@ import { ZoneLayer, ZoneEditorMarks, ZoneSwatch } from "@/components/ZoneMark";
 import { WIRE_STRENGTHS, normaliseWireStrength, wireStyle } from "@/lib/wireStrength";
 import { LINE_TYPES, LINE_ARROWS, DUCT_FLOWS, DUCT_ARROW_GAP, SQUARE_LABEL, screenArrowGap, lineType, lineArrows, ductFlow, lineLook, lineArrowMarks, flowArrows, visibleEnds, linePoints, symbolGap, linesUsed } from "@/lib/lineTypes";
 import { FLOOR_LINKS } from "@/lib/symbolDrafts/marks";
-import { buildInitialBoq, addMissingLabour, reconcileBoq, hasTypedDrawingQtys, isDrawingLinked, newBoqItem, templateForEditing, templateForSaving, newTemplateItem, quoteStartPresets, groupBoq, groupingChanges, isGrouped } from "@/lib/boqTemplate";
+import { shapeGlyph } from "@/lib/symbolDrafts/shapes";
+import { LABELLED_SHAPES, isLabelledShape, shapeName, shapeText, shapeLegendKey, shapeQuoteKey, cleanShapeName, cleanShapeText, SHAPE_NAME_MAX, SHAPE_TEXT_MAX, isShapeQuoteKey } from "@/lib/labelledShapes";
+import { buildInitialBoq, addMissingLabour, reconcileBoq, hasTypedDrawingQtys, isDrawingLinked, newBoqItem, templateForEditing, templateForSaving, newTemplateItem, quoteStartPresets, groupBoq, groupingChanges, isGrouped, lineKey } from "@/lib/boqTemplate";
 import { applyFamilies, familySymbols, FAMILIES, onlyPart, priceValue, pricePatch } from "@/lib/quoteFamilies";
 import FamilyPanel from "@/components/quote/FamilyPanel";
 import { useApp } from "@/components/AppShell";
@@ -108,14 +110,44 @@ function unflipText(node) {
   const kids = node.props && node.props.children;
   return kids == null ? node : React.cloneElement(node, undefined, ...React.Children.toArray(kids).map(unflipText));
 }
-export function symbolGlyph(sym, flip) {
-  if (!flip) return sym.svg;
-  let g = FLIPPED_GLYPHS.get(sym.id);
+// item: the placed symbol, for a custom box or circle's own text inside it
+// (lib/labelledShapes.js); every other symbol draws the same whatever item.
+export function symbolGlyph(sym, flip, item = null) {
+  const text = item && isLabelledShape(sym.id) ? shapeText(item) : "";
+  const svg = text ? shapeGlyph(sym.id, text) : sym.svg;
+  if (!flip) return svg;
+  const key = text ? `${sym.id}|${text}` : sym.id;
+  let g = FLIPPED_GLYPHS.get(key);
   if (!g) {
-    g = <g transform="matrix(-1 0 0 1 48 0)">{unflipText(sym.svg)}</g>;
-    FLIPPED_GLYPHS.set(sym.id, g);
+    g = <g transform="matrix(-1 0 0 1 48 0)">{unflipText(svg)}</g>;
+    if (FLIPPED_GLYPHS.size > 500) FLIPPED_GLYPHS.clear();
+    FLIPPED_GLYPHS.set(key, g);
   }
   return g;
+}
+
+// A sheet's legend entries: each symbol once, in the order first placed. A
+// custom box or circle is an entry per name (shapeLegendKey), showing its
+// shape with its text, then its name; two names never merge.
+//   [{ id, symbolId, symbol, meta: { description, height }, item? }]
+export function legendItemsFor(placed) {
+  const out = [], seen = new Set();
+  for (const p of placed || []) {
+    const symbol = findSymbol(p.symbolId);
+    if (!symbol) continue;
+    if (isLabelledShape(symbol.id)) {
+      const id = shapeLegendKey({ ...p, symbolId: symbol.id });
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, symbolId: symbol.id, symbol, meta: { description: shapeName({ ...p, symbolId: symbol.id }), height: null }, item: p });
+      continue;
+    }
+    const id = p.symbolId;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, symbolId: id, symbol, meta: SYMBOL_META[id] || { description: symbol.name || id, height: null } });
+  }
+  return out;
 }
 
 /* ============================================================================
@@ -545,6 +577,19 @@ export function SheetTabs({ sheets, activeId, onSwitch, onAdd, onRename, onDelet
 /* ============================================================================
  * PALETTE (left sidebar)
  * ========================================================================= */
+// The Symbols panel's view, remembered on this device ("mine" or "all").
+const PALETTE_VIEW_KEY = "plotwire.palette.view";
+function readPaletteView() {
+  try { return window.localStorage.getItem(PALETTE_VIEW_KEY) === "all" ? "all" : "mine"; } catch { return "mine"; }
+}
+function savePaletteView(v) {
+  try { window.localStorage.setItem(PALETTE_VIEW_KEY, v); } catch { /* private mode: not remembered */ }
+}
+const PALETTE_SWITCH = (on) => `flex-1 h-10 rounded-lg text-[12.5px] font-semibold transition-colors ${
+  on ? "bg-[#D8F0F4] text-[#1A2530] ring-1 ring-[#3FB7C9]/50 dark:bg-[#3FB7C9]/20 dark:text-[#E6F7FA] dark:ring-[#3FB7C9]/50"
+     : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-[#22303D]"
+}`;
+
 export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolScale, setSymbolScale, colourMode, stampId = null }) {
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState("electrical"); // "electrical" | "floor"
@@ -553,38 +598,77 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
   // what is offered here; placed symbols always draw (findSymbol).
   const { symbolLibrary, recentSymbols } = useApp();
   const [libraryOpen, setLibraryOpen] = useState(false);
-  // After the ticked symbols, the floor links (drawing marks,
+  // Two views, the last one remembered on this device: "mine", the symbols
+  // ticked in the Symbol Library (the panel as it always was), and "all",
+  // every symbol in the library by category, ready to place. Placing one from
+  // All never ticks it; Recent keeps it to hand.
+  const [view, setViewState] = useState("mine");
+  useEffect(() => { setViewState(readPaletteView()); }, []);
+  const setView = (v) => { setViewState(v); savePaletteView(v); };
+  const [openCats, setOpenCats] = useState(() => new Set()); // All: the categories folded open
+  const scrollRef = useRef(null);
+  const catRefs = useRef({});
+  // After the ticked symbols, the custom box and circle
+  // (lib/labelledShapes.js) and the floor links (drawing marks,
   // lib/symbolDrafts/marks.jsx): offered to every account, without a tick,
-  // unless they're ticked already (then they're in the Drawing marks group).
+  // unless they're ticked already (then they're in their own group).
   const groups = useMemo(() => {
-    const ticked = pickerGroups(picksFromSettings(symbolLibrary));
-    const have = new Set(ticked.flatMap((g) => g.items.map((i) => i.sym.id)));
-    const links = FLOOR_LINKS.filter((id) => !have.has(id))
-      .map((id) => ({ sym: findSymbol(id), meta: SYMBOL_META[id] || {}, category: "marks" })).filter((i) => i.sym);
-    return links.length ? [...ticked, { label: "Floor links", items: links }] : ticked;
+    const out = pickerGroups(picksFromSettings(symbolLibrary)).map((g) => ({ ...g, items: [...g.items] }));
+    const have = new Set(out.flatMap((g) => g.items.map((i) => i.sym.id)));
+    const offer = (label, ids, category) => {
+      const items = ids.filter((id) => !have.has(id))
+        .map((id) => ({ sym: findSymbol(id), meta: SYMBOL_META[id] || {}, category })).filter((i) => i.sym);
+      if (!items.length) return;
+      const same = out.find((g) => g.label === label);
+      if (same) same.items.push(...items); else out.push({ label, items });
+    };
+    offer("Custom symbols", LABELLED_SHAPES, "shapes");
+    offer("Floor links", FLOOR_LINKS, "marks");
+    return out;
   }, [symbolLibrary]);
   const all = useMemo(() => groups.flatMap((g) => g.items), [groups]);
+  // Every symbol in the library, by its category (drafts never).
+  const library = useMemo(() => {
+    const syms = librarySymbols();
+    return LIBRARY_CATEGORIES
+      .map((c) => ({ key: c.key, label: c.label, items: syms.filter((sym) => sym.category === c.key).map((sym) => ({ sym, meta: SYMBOL_META[sym.id] || {}, category: c.key })) }))
+      .filter((c) => c.items.length);
+  }, []);
+  const everything = useMemo(() => library.flatMap((c) => c.items), [library]);
   // Recent: the account's last symbols placed (lib/recentSymbols.js), newest
-  // first, of those this picker offers. None yet: no Recent row at all.
+  // first, from anywhere in the library (so one placed from All stays to
+  // hand). None yet: no Recent row at all.
   const recent = useMemo(() => {
-    const offered = new Map(all.map((i) => [i.sym.id, i]));
+    const offered = new Map(everything.map((i) => [i.sym.id, i]));
     return (recentSymbols || []).map((e) => offered.get(e.id)).filter(Boolean);
-  }, [recentSymbols, all]);
+  }, [recentSymbols, everything]);
   const q = query.trim().toLowerCase();
   const matches = ({ sym, meta }) =>
     (meta?.description || sym.name).toLowerCase().includes(q) ||
-    sym.name.toLowerCase().includes(q);
-  const searchResults = q ? all.filter(matches) : null;
-  // Matching symbols in the library that aren't ticked for this picker.
+    sym.name.toLowerCase().includes(q) ||
+    String(sym.code || "").toLowerCase().includes(q) ||
+    String(sym.searchWords || "").toLowerCase().includes(q);
+  const searchResults = q ? (view === "all" ? everything : all).filter(matches) : null;
+  // My symbols: matches from the rest of the library, ready to place.
   const elsewhere = useMemo(() => {
-    if (!q) return 0;
+    if (!q || view === "all") return [];
     const here = new Set(all.map((i) => i.sym.id));
-    return librarySymbols().filter((sym) => !here.has(sym.id) && matches({ sym, meta: SYMBOL_META[sym.id] })).length;
-  }, [q, all]); // eslint-disable-line react-hooks/exhaustive-deps
+    return everything.filter((i) => !here.has(i.sym.id) && matches(i));
+  }, [q, all, everything, view]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleCat = (key) => setOpenCats((o) => { const n = new Set(o); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  // A category chip: open that category and bring it to the top of the list.
+  const jumpTo = (key) => {
+    setOpenCats((o) => (o.has(key) ? o : new Set([...o, key])));
+    requestAnimationFrame(() => {
+      const box = scrollRef.current, el = catRefs.current[key];
+      if (box && el) box.scrollTop = Math.max(0, el.offsetTop - 8);
+    });
+  };
+  // Opens the Symbol Library over the editor, to tick what My symbols offers.
   const moreLink = (
     <button type="button" onClick={() => setLibraryOpen(true)}
       className="w-full mt-1 mb-1 flex items-center justify-center gap-1.5 rounded-lg py-2 text-[12px] font-semibold text-[#22808F] dark:text-[#5fd0e0] border border-dashed border-[#2C97A8]/60 hover:bg-[#2C97A8]/10 transition-colors">
-      <Plus size={13}/> More symbols…
+      <Plus size={13}/> {view === "all" ? "Choose My symbols…" : "More symbols…"}
     </button>
   );
 
@@ -664,20 +748,40 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
 
       {!floor && (
       <div className="px-3 py-3 border-b border-slate-200 dark:border-[#263441]">
+        <div data-palette-switch="" role="group" aria-label="Which symbols to show"
+             className="flex gap-1 p-1 mb-2.5 rounded-xl bg-slate-50 dark:bg-[#0E141B] ring-1 ring-slate-200 dark:ring-[#2A3947]">
+          <button type="button" aria-pressed={view === "mine"} onClick={() => setView("mine")} className={PALETTE_SWITCH(view === "mine")}>My symbols</button>
+          <button type="button" aria-pressed={view === "all"} onClick={() => setView("all")} className={PALETTE_SWITCH(view === "all")}>All symbols</button>
+        </div>
         <div className="relative">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"/>
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search symbols…"
+            aria-label="Search symbols"
+            placeholder={view === "all" ? "Search every symbol…" : "Search symbols…"}
             className="w-full pl-9 pr-8 py-2 text-[12.5px] bg-white dark:bg-[#0E141B] rounded-lg ring-1 ring-slate-300 dark:ring-[#2A3947] focus:ring-[#3FB7C9]/50 focus:outline-none text-slate-900 dark:text-slate-100 placeholder:text-slate-400"/>
           {query && (
-            <button onClick={() => setQuery("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+            <button onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
               <X size={13}/>
             </button>
           )}
         </div>
       </div>
+      )}
+
+      {/* All symbols: a chip for each category, to jump to it (opened). */}
+      {!floor && view === "all" && !q && (
+        <div data-palette-chips="" className="px-3 py-2 border-b border-slate-200 dark:border-[#263441] flex gap-1.5 overflow-x-auto
+                        [&::-webkit-scrollbar]:h-1 [&::-webkit-scrollbar-thumb]:bg-slate-300/60 [&::-webkit-scrollbar-thumb]:rounded-full">
+          {library.map((c) => (
+            <button key={c.key} type="button" onClick={() => jumpTo(c.key)}
+              className="shrink-0 h-8 px-2.5 rounded-full text-[11px] font-semibold whitespace-nowrap bg-slate-50 text-slate-700 ring-1 ring-slate-200 hover:bg-[#D8F0F4] hover:ring-[#3FB7C9]/40
+                         dark:bg-[#22303D] dark:text-slate-200 dark:ring-[#2A3947] dark:hover:bg-[#3FB7C9]/15">
+              {c.label}
+            </button>
+          ))}
+        </div>
       )}
 
       {/* Recent: stays in view above the list (at most two rows of four), so
@@ -691,7 +795,7 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
         </div>
       )}
 
-      <div data-palette-scroll className="flex-1 overflow-y-auto px-3 py-3
+      <div data-palette-scroll ref={scrollRef} className="relative flex-1 overflow-y-auto px-3 py-3
                       [&::-webkit-scrollbar]:w-1.5
                       [&::-webkit-scrollbar-track]:bg-transparent
                       [&::-webkit-scrollbar-thumb]:bg-slate-300/60
@@ -721,14 +825,39 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
                 {searchResults.map(({ sym, meta }) => <Tile key={sym.id} sym={sym} meta={meta} />)}
               </div>
             ) : (
-              <div className="text-center text-[12px] text-slate-500 py-8">No symbols match “{query}”.</div>
+              <div className="text-center text-[12px] text-slate-500 py-6">{elsewhere.length ? `None of your symbols match “${query}”.` : `No symbols match “${query}”.`}</div>
             )}
-            {elsewhere > 0 && (
-              <div className="mt-3">
-                <div className="text-center text-[11px] text-slate-500 mb-1">{elsewhere} more in your symbol library</div>
-                {moreLink}
-              </div>
+            {elsewhere.length > 0 && (
+              <section data-palette-elsewhere="" className="mt-4">
+                <div className={`px-0.5 mb-2 ${SECTION_LABEL}`}>In the full library</div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  {elsewhere.map(({ sym, meta }) => <Tile key={sym.id} sym={sym} meta={meta} />)}
+                </div>
+                <div className="mt-3">{moreLink}</div>
+              </section>
             )}
+          </>
+        ) : view === "all" ? (
+          <>
+            {library.map((c) => {
+              const open = openCats.has(c.key);
+              return (
+                <section key={c.key} data-palette-cat={c.key} ref={(el) => { catRefs.current[c.key] = el; }} className="mb-2">
+                  <button type="button" aria-expanded={open} onClick={() => toggleCat(c.key)}
+                    className="w-full min-h-[40px] flex items-center gap-2 px-2 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-[#22303D]">
+                    <ChevronDown size={14} className={`shrink-0 text-slate-500 transition-transform ${open ? "" : "-rotate-90"}`}/>
+                    <span className={`flex-1 ${SECTION_LABEL}`}>{c.label}</span>
+                    <span className="text-[10px] tabular-nums font-semibold text-slate-500 dark:text-slate-400">{c.items.length}</span>
+                  </button>
+                  {open && (
+                    <div className="grid grid-cols-2 gap-2.5 mt-1.5 mb-3">
+                      {c.items.map(({ sym, meta }) => <Tile key={sym.id} sym={sym} meta={meta} />)}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+            {moreLink}
           </>
         ) : (
           <>
@@ -1369,13 +1498,13 @@ function LegendColumn({ legendItems, colourMode, wires = [], wireStrength, zones
 
         {legendItems.length === 0 && !zones.length ? null : (
           <div style={legendList(f, f.gap)}>
-            {legendItems.map(({ id, symbol, meta }) => {
-              const cols = resolveColours(id, colourMode);
+            {legendItems.map(({ id, symbolId, symbol, meta, item }) => {
+              const cols = resolveColours(symbolId || id, colourMode);
               return (
                 <div key={id} data-legend-row="" style={legendRow(f)}>
                   <svg viewBox={VIEWBOX} width={f.icon} height={f.icon}
                        style={{ color: cols.body, "--feeder": cols.feeder, flexShrink: 0 }}>
-                    {symbol.svg}
+                    {symbolGlyph(symbol, false, item)}
                   </svg>
                   <div style={{ minWidth: 0 }}>
                     <div style={legendName(f)}>
@@ -2334,7 +2463,7 @@ function DrawingArea({
                      overflow: "visible", pointerEvents: "none",
                      cursor: tool === "wire" ? "crosshair" : (tool === "pan" || spacePressed) ? "grab" : "move",
                    }}>
-                {symbolGlyph(sym, item.flip)}
+                {symbolGlyph(sym, item.flip, item)}
               </svg>
               {item.label && (
                 <text x={half} y={itemSize + 9} fontSize={9} textAnchor="middle"
@@ -2371,7 +2500,7 @@ function DrawingArea({
                transform={`translate(${g.x - half} ${g.y - half}) rotate(${g.rotation} ${half} ${half})`}>
               {g.bad && <rect x={-5} y={-5} width={size + 10} height={size + 10} rx={7} fill="rgba(220,38,38,0.12)" stroke="#dc2626" strokeWidth={1.5} vectorEffect="non-scaling-stroke"/>}
               <svg x={0} y={0} width={size} height={size} viewBox={VIEWBOX} style={{ color: gc.body, "--feeder": gc.feeder, overflow: "visible" }}>
-                {symbolGlyph(gs, g.flip)}
+                {symbolGlyph(gs, g.flip, g)}
               </svg>
             </g>
           );
@@ -2597,7 +2726,7 @@ function TitleBlock({ meta, updateMeta, onSheetField }) {
  * ========================================================================= */
 export function Inspector({
   selectedItem, selectedAnno, wireSelected, selectedWire = null, onLine = null,
-  updateLabel, updateAnnoText, setRotation, setItemScale,
+  updateLabel, updateShape = null, updateAnnoText, setRotation, setItemScale,
   rotateSelected, deleteSelected, placed, onCollapse, onEditFloorPlan = null,
   onCalloutText = null, onCalloutColour = null, zoneActions = null,
 }) {
@@ -2608,6 +2737,7 @@ export function Inspector({
         <SymbolInspector
           item={selectedItem}
           updateLabel={updateLabel}
+          updateShape={updateShape}
           setRotation={setRotation}
           setItemScale={setItemScale}
           rotateSelected={rotateSelected}
@@ -2637,10 +2767,11 @@ export function Inspector({
   );
 }
 
-function SymbolInspector({ item, updateLabel, setRotation, setItemScale, rotateSelected, deleteSelected }) {
+function SymbolInspector({ item, updateLabel, updateShape = null, setRotation, setItemScale, rotateSelected, deleteSelected }) {
   const sym = findSymbol(item.symbolId);
   const meta = SYMBOL_META[item.symbolId];
   const cols = resolveColours(item.symbolId, "colour");
+  const shape = !!sym && isLabelledShape(sym.id);
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-4
                     [&::-webkit-scrollbar]:w-1.5
@@ -2652,17 +2783,46 @@ function SymbolInspector({ item, updateLabel, setRotation, setItemScale, rotateS
           <svg viewBox={VIEWBOX} width="44" height="44"
                style={{ color: cols.body, "--feeder": cols.feeder, filter: `drop-shadow(0 0 8px ${cols.body}50)` }}
                className="bg-slate-50 dark:bg-[#22303D] rounded-lg ring-1 ring-slate-200 dark:ring-[#2A3947] p-1.5">
-            {sym?.svg}
+            {sym ? symbolGlyph(sym, false, item) : null}
           </svg>
           <div>
             <div className="text-sm font-medium text-slate-900 dark:text-slate-100">{sym?.name}</div>
             {meta?.height && <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">{meta.height}</div>}
           </div>
         </div>
-        {meta?.description && (
+        {meta?.description && !shape && (
           <div className="text-[10px] text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">{meta.description}</div>
         )}
       </div>
+
+      {/* A custom box or circle (lib/labelledShapes.js): its Name (legend
+          and quote) and the few characters drawn inside it. */}
+      {shape && (
+        <div data-shape-inspector="" className="space-y-3">
+          <div>
+            <label htmlFor="shape-name" className={`${PANEL_LABEL} mb-1.5 block`}>Name</label>
+            <input id="shape-name" data-shape-name="" type="text" value={cleanShapeName(item.shapeName)} maxLength={SHAPE_NAME_MAX}
+              disabled={!updateShape}
+              onChange={(e) => updateShape && updateShape("shapeName", e.target.value)}
+              placeholder="e.g. Wiska box"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0E141B] rounded-lg ring-1 ring-slate-200 dark:ring-[#2A3947] focus:ring-[#3FB7C9]/40 focus:bg-white focus:outline-none transition-all text-slate-900 dark:text-slate-100 placeholder:text-slate-400"/>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              Shown in the legend and counted on the quote under this name. Blank: {shapeName({ symbolId: sym.id })}.
+            </div>
+          </div>
+          <div>
+            <label htmlFor="shape-text" className={`${PANEL_LABEL} mb-1.5 block`}>Text in the shape</label>
+            <input id="shape-text" data-shape-text="" type="text" value={cleanShapeText(item.shapeText)} maxLength={SHAPE_TEXT_MAX * 2}
+              disabled={!updateShape}
+              onChange={(e) => updateShape && updateShape("shapeText", e.target.value)}
+              placeholder="e.g. WB"
+              className="w-full px-3 py-2 text-xs bg-white dark:bg-[#0E141B] rounded-lg ring-1 ring-slate-200 dark:ring-[#2A3947] focus:ring-[#3FB7C9]/40 focus:bg-white focus:outline-none transition-all text-slate-900 dark:text-slate-100 placeholder:text-slate-400"/>
+            <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+              Up to {SHAPE_TEXT_MAX} characters. Blank: the plain shape.
+            </div>
+          </div>
+        </div>
+      )}
 
       <div>
         <div className={`${PANEL_LABEL} mb-1.5`}>Label / Reference</div>
@@ -2928,13 +3088,19 @@ function WireInspector({ wire, onLine, deleteSelected }) {
 }
 
 function EmptyInspector({ placed, onEditFloorPlan = null }) {
-  const counts = {};
+  // Each symbol by its name; a custom box or circle by the name the user
+  // gave it, as the quote counts them (lib/labelledShapes.js).
+  const counts = {}, names = {};
   placed.forEach(p => {
     const sym = findSymbol(p.symbolId);
     if (!sym) return;
-    counts[sym.name] = (counts[sym.name] || 0) + 1;
+    const shape = isLabelledShape(sym.id) ? { ...p, symbolId: sym.id } : null;
+    const key = shape ? shapeQuoteKey(shape) : sym.name;
+    if (!names[key]) names[key] = shape ? shapeName(shape) : sym.name;
+    counts[key] = (counts[key] || 0) + 1;
   });
-  const entries = Object.entries(counts).sort();
+  const entries = Object.keys(counts).map((k) => [k, names[k], counts[k]])
+    .sort((a, b) => { const x = `${a[1]},${a[2]}`, y = `${b[1]},${b[2]}`; return x < y ? -1 : x > y ? 1 : 0; });
   return (
     <div className="flex-1 overflow-y-auto p-4 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed
                     [&::-webkit-scrollbar]:w-1.5
@@ -2957,8 +3123,8 @@ function EmptyInspector({ placed, onEditFloorPlan = null }) {
       ) : (
         <table className="w-full text-[10px] tabular-nums">
           <tbody>
-            {entries.map(([name, n]) => (
-              <tr key={name} className="border-b border-slate-100">
+            {entries.map(([key, name, n]) => (
+              <tr key={key} className="border-b border-slate-100">
                 <td className="py-1.5 text-slate-700 dark:text-slate-300">{name}</td>
                 <td className="py-1.5 text-right text-[#22808F] font-semibold">{n}</td>
               </tr>
@@ -3683,7 +3849,7 @@ export function BillOfQuantities({ project, updateBoq, onClose, readOnly = false
   const removeItem = (si, id) => setBoq(b => {
     const gone = b.sections[si]?.items.find(it => it.id === id);
     const dismissed = gone?.fromDrawing && gone.symbolId
-      ? [...new Set([...(b.dismissed || []), gone.symbolId])]
+      ? [...new Set([...(b.dismissed || []), lineKey(gone)])]
       : gone?.family ? [...new Set([...(b.dismissed || []), ...familySymbols(gone.family)])] : b.dismissed;
     return { ...b, dismissed, sections: b.sections.map((sec, i) => i !== si ? sec : ({ ...sec, items: sec.items.filter(it => it.id !== id) })) };
   });
@@ -4296,7 +4462,7 @@ function SwitchToGrouped({ view, was, docOpts, gbp, onOutput, onCancel, onConfir
                 {changes.map((c, i) => (
                   <li key={i}>
                     {c.kind === "price" && <>
-                      <b className="text-pw-ink">{symbolName(c.symbolId)} &times;{c.qty}</b>:{" "}
+                      <b className="text-pw-ink">{isShapeQuoteKey(c.symbolId) ? (c.to || c.from) : symbolName(c.symbolId)} &times;{c.qty}</b>:{" "}
                       {c.from ? <>{each(c.before)} on &ldquo;{c.from}&rdquo;</> : "not on the quote before"} &rarr;{" "}
                       {c.to ? <>{each(c.after)} on &ldquo;{c.to}&rdquo;</> : "not on the quote now"}.
                       {c.toFamily ? " Open that line to give it its own price." : c.to && !c.after ? " A line of its own starts with no price." : ""}
@@ -5234,13 +5400,7 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
     window.location.href = href;
   };
 
-  const legendFor = (placed) => {
-    const ids = new Set((placed || []).map(p => p.symbolId));
-    return Array.from(ids).map(id => ({
-      id, symbol: findSymbol(id),
-      meta: SYMBOL_META[id] || { description: findSymbol(id)?.name || id, height: null },
-    })).filter(x => x.symbol);
-  };
+  const legendFor = legendItemsFor;
 
   if (!mounted) return null;
 
@@ -5393,13 +5553,13 @@ function LegendColumnStatic({ legendItems, colourMode, wires = [], wireStrength,
           </div>
         )}
         <div style={legendList(f, f.cols > 1 ? f.gap : 0)}>
-          {legendItems.map(({ id, symbol, meta }) => {
-            const cols = resolveColours(id, colourMode);
+          {legendItems.map(({ id, symbolId, symbol, meta, item }) => {
+            const cols = resolveColours(symbolId || id, colourMode);
             return (
               <div key={id} data-legend-row="" style={legendRow(f)}>
                 <svg viewBox={VIEWBOX} width={f.icon} height={f.icon}
                      style={{ color: cols.body, "--feeder": cols.feeder }}>
-                  {symbol.svg}
+                  {symbolGlyph(symbol, false, item)}
                 </svg>
                 <div style={f.cols > 1 ? { minWidth: 0 } : undefined}>
                   <div style={legendName(f)}>
@@ -5508,7 +5668,7 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
                transform={`translate(${item.x - half} ${item.y - half}) rotate(${item.rotation} ${half} ${half})`}>
               <svg data-sym-glyph="" data-sym-flip={item.flip ? "" : undefined} x={0} y={0} width={itemSize} height={itemSize} viewBox={VIEWBOX}
                    style={{ color: cols.body, "--feeder": cols.feeder, overflow: "visible" }}>
-                {symbolGlyph(sym, item.flip)}
+                {symbolGlyph(sym, item.flip, item)}
               </svg>
               {item.label && (
                 <text x={half} y={itemSize + 9} fontSize={9} textAnchor="middle"
