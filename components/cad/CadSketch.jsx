@@ -18,6 +18,7 @@ import {
 import { findNode, endAt, moveNode, moveWall } from "@/lib/cad/edit";
 import { angled, placeOpeningClear, openingAxes, openingHost, slideOpening, planCentre, openingSide } from "@/lib/cad/openings";
 import { startRun, runEnd, retraces, afterWall } from "@/lib/cad/chain";
+import { dimAt, dimLayout, moveDimLine, flipDim, setDimOff, dimsShown, setDimsShown, dimFigure } from "@/lib/cad/dims";
 import { isAuto, roomSpaces, areaAt, roomAt, onWall, spacesOf, spaceBoxAt } from "@/lib/cad/rooms";
 import { wallSnap } from "@/lib/cad/snap";
 // Sketches and the drawings they're sent to go through this device first, so
@@ -58,6 +59,10 @@ const PROMOTE = isTouchDevice() ? "auto" : "transform";
 // Zoom limits (screen px per mm). Out far enough to see a big plan's whole A3
 // drawing-area outline (54 m across for a 36.5 m house at 1:200).
 const SCALE_MIN = 0.005, SCALE_MAX = 0.6;
+
+// How near (screen px) a press must be to a dimension's line or figure to pick
+// it: wider for a finger.
+const DIM_PICK_PX = TOUCH ? 18 : 10;
 
 // ------------------------- node renderers -------------------------
 // Every wall drawn as one joined solid: a single poche path, then the outline
@@ -145,11 +150,20 @@ function WindowNode({ wn, selected, side = 1 }) {
   return <g>{els}</g>;
 }
 
-function DimNode({ d }) {
-  const crit = d.critical, lineCls = crit ? "cadv-dim-crit" : "cadv-dim";
-  const txtCls = "cadv-dim-txt" + (crit ? " crit" : "");
+// selected: drawn in the selection colour on a faint band (lib/cad/dims
+// dimLayout), so it's clear which one Delete or a drag will act on.
+function DimNode({ d, selected = false }) {
+  const crit = d.critical, lineCls = selected ? "cadv-sel" : crit ? "cadv-dim-crit" : "cadv-dim";
+  const txtCls = "cadv-dim-txt" + (selected ? " sel" : crit ? " crit" : "");
   const len = Math.round(hyp(d.x2 - d.x1, d.y2 - d.y1));
   const gap = 120, over = 160, tick = 130, fs = 185, els = [];
+  if (selected) {
+    const L = dimLayout(d), b = 150;
+    const x0 = Math.min(L.a.x, L.b.x), y0 = Math.min(L.a.y, L.b.y);
+    els.push(L.horiz
+      ? <rect key="band" x={x0 - tick} y={L.at - b - 200} width={Math.abs(L.b.x - L.a.x) + 2 * tick} height={2 * b + 200} className="cadv-sel-fill" stroke="none" />
+      : <rect key="band" x={L.at - b - 200} y={y0 - tick} width={2 * b + 200} height={Math.abs(L.b.y - L.a.y) + 2 * tick} className="cadv-sel-fill" stroke="none" />);
+  }
   if (d.side === "top" || d.side === "bottom") {
     const dy = d.side === "top" ? Math.min(d.y1, d.y2) - d.off : Math.max(d.y1, d.y2) + d.off;
     els.push(<line key="e1" x1={d.x1} y1={d.y1 + (d.side === "top" ? -gap : gap)} x2={d.x1} y2={dy + (d.side === "top" ? -over : over)} className={lineCls} strokeWidth={0.7} vectorEffect="non-scaling-stroke" />);
@@ -301,7 +315,7 @@ const LAYER_LIST = [
 ];
 // The layer each selectable kind is on: hiding it drops that selection, so
 // nothing hidden can be edited or deleted.
-const SEL_LAYER = { wall: "walls", door: "openings", window: "openings", room: "rooms", stair: "stairs" };
+const SEL_LAYER = { wall: "walls", door: "openings", window: "openings", room: "rooms", stair: "stairs", dim: "dims" };
 
 // The Scale section's warning (the plan would be cut off, or is too big for A3).
 const SCALE_WARN = "mt-2 rounded-lg px-2.5 py-2 text-[12px] leading-snug font-medium bg-red-50 text-red-800 ring-1 ring-red-200 dark:bg-red-500/10 dark:text-red-200 dark:ring-red-400/30";
@@ -419,7 +433,9 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
   const stairDragRef = useRef(null);
   const [stairPrev, setStairPrev] = useState(null);
   const [flags, setFlags] = useState({ ortho: true, gridSnap: true, chain: false, wallSnap: true });
-  const [layers, setLayers] = useState({ walls: true, openings: true, dims: true, rooms: true, stairs: true, boundary: true, grid: true });
+  // Dimensions aren't here: Show dimensions is saved with the sketch
+  // (model.hideDims, lib/cad/dims), so it also leaves them off the plan sent.
+  const [layers, setLayers] = useState({ walls: true, openings: true, rooms: true, stairs: true, boundary: true, grid: true });
   const [size, setSize] = useState({ w: 900, h: 600 });
   const [sketchId, setSketchId] = useState(null);
   const [sketchName, setSketchName] = useState(linkName || "");
@@ -755,7 +771,15 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
     // Stairs and voids come after openings and labels (which can sit on them)
     // and before the wall they stand against.
     const st = !op && ri < 0 && layers.stairs ? stairAt(m, raw.x, raw.y) : null;
-    return { end: null, op, ri, si: st ? st.id : null };
+    // Dimensions (lib/cad/dims): drawn over stairs and walls, so their line
+    // and figure come before those, in a band wide enough for a finger; a
+    // leader line only where no stairs or wall is under the pointer.
+    let di = null;
+    if (!op && ri < 0 && dimsShown(m) && (m.dims || []).length) {
+      const dh = dimAt(m.dims, raw.x, raw.y, DIM_PICK_PX / viewRef.current.s);
+      if (dh && (dh.part !== "ext" || (!st && !(layers.walls && hitTest(m.walls, raw.x, raw.y))))) di = dh.id;
+    }
+    return { end: null, op, ri, si: !di && st ? st.id : null, di };
   };
   // The ends at a picked corner, their walls, and the wall a press there takes
   // (the selected one if it's there, else the nearest): a click selects it, a
@@ -767,7 +791,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
   const armDrag = (e, raw) => {
     const base = modelRef.current, ws = base.walls;
     const selId = sel && sel.kind === "wall" ? sel.id : null;
-    const { end: hit, op, ri, si } = pickAt(base, raw, selId);
+    const { end: hit, op, ri, si, di } = pickAt(base, raw, selId);
     let d = null;
     if (hit) {
       // Every end at that corner moves. Angle lock works from the far end of
@@ -791,6 +815,11 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       d = { kind: "room", index: ri, src: base.rooms[ri] };
     } else if (si) {
       d = { kind: "stair", id: si, src: flightsOf(base).find((f) => f.id === si) };
+    } else if (di) {
+      // A dimension moves square to what it measures: nearer or further off
+      // the wall, over to the other side if dragged past it.
+      const src = base.dims.find((x) => x.id === di);
+      if (src) d = { kind: "dim", id: di, src, at0: dimLayout(src).at };
     } else if (layers.walls) {
       const h = hitTest(ws, raw.x, raw.y), w = h && ws.find((o) => o.id === h.id);
       if (w) { const L = segLen(w) || 1; d = { kind: "wall", id: w.id, src: w, n: [-(w.y2 - w.y1) / L, (w.x2 - w.x1) / L] }; }
@@ -808,7 +837,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       // rather than drag a stale copy over that edit.
       if (modelRef.current !== d.base) { dragRef.current = null; return; }
       d.moved = true; d.save = saveState;
-      setSel(d.kind === "room" ? { kind: "room", index: d.index } : d.kind === "stair" ? { kind: "stair", id: d.id } : { kind: d.okind || "wall", id: d.id });
+      setSel(d.kind === "room" ? { kind: "room", index: d.index } : d.kind === "stair" || d.kind === "dim" ? { kind: d.kind, id: d.id } : { kind: d.okind || "wall", id: d.id });
       setDragUi({ kind: d.kind, id: d.id, index: d.index, off: 0, gap: 0 });
     }
     const raw = toWorld(e.clientX, e.clientY);
@@ -856,6 +885,14 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       dx = Math.round(dx); dy = Math.round(dy);
       next = !dx && !dy ? d.base : { ...d.base, flights: flightsOf(d.base).map((f) => (f.id === d.id ? { ...f, x: d.src.x + dx, y: d.src.y + dy } : f)) };
       ui = { kind: "stair", id: d.id };
+      at = raw;
+    } else if (d.kind === "dim") {
+      // Its line follows the pointer square to it (wherever it was grabbed);
+      // Snap to grid steps the distance off the points.
+      const delta = dimLayout(d.src).horiz ? raw.y - d.w0.y : raw.x - d.w0.x;
+      const moved = moveDimLine(d.src, d.at0 + delta, flags.gridSnap ? settings.grid : 0);
+      next = moved === d.src ? d.base : { ...d.base, dims: d.base.dims.map((x) => (x.id === d.id ? moved : x)) };
+      ui = { kind: "dim", id: d.id, off: moved.off || 0 };
       at = raw;
     } else {
       // Lock angles: only square to the wall, so its neighbours keep their run.
@@ -915,7 +952,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
     const raw = toWorld(e.clientX, e.clientY);
     const from = draftPts.length ? draftPts[draftPts.length - 1] : null;
     const p = isWallTool ? wallPoint(raw, from) : (flags.gridSnap ? { x: snap(raw.x, settings.grid), y: snap(raw.y, settings.grid) } : raw);
-    const pk = tool === "select" ? pickAt(model, raw) : null, hov = !!pk && (!!pk.end || pk.ri >= 0 || !!pk.si); // a wall end, a room label or stairs
+    const pk = tool === "select" ? pickAt(model, raw) : null, hov = !!pk && (!!pk.end || pk.ri >= 0 || !!pk.si || !!pk.di); // a wall end, a room label, stairs or a dimension
     if (tool === "stairs") {
       // Points land on a square wall's face (Snap to walls), else the grid.
       const sp = stairPoint(raw), sd = stairDragRef.current;
@@ -1058,7 +1095,9 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       else {
         const horiz = Math.abs(pp.x - dimP1.x) >= Math.abs(pp.y - dimP1.y);
         const nd = { id: "M" + Date.now(), x1: dimP1.x, y1: dimP1.y, x2: pp.x, y2: pp.y, side: horiz ? "top" : "left", off: 700 };
-        change((m) => ({ ...m, dims: m.dims.concat([nd]) }));
+        // Placed while they're hidden: Show dimensions comes back on with it
+        // (the same undo step), so the new one is never drawn out of sight.
+        change((m) => setDimsShown({ ...m, dims: m.dims.concat([nd]) }, true));
         finishAction();
       }
       return;
@@ -1077,9 +1116,9 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       // end or removed, and undo / redo clear the selection). Same order as a
       // press (pickAt); a wall end selects the wall a drag there would move.
       const selId = sel && sel.kind === "wall" ? sel.id : null;
-      const { end, op, ri, si } = pickAt(model, raw, selId);
+      const { end, op, ri, si, di } = pickAt(model, raw, selId);
       setSel(end ? { kind: "wall", id: nodeAt(model.walls, end, raw, selId).g.id }
-        : op || (ri >= 0 ? { kind: "room", index: ri } : si ? { kind: "stair", id: si } : hitTest(model.walls, raw.x, raw.y)));
+        : op || (ri >= 0 ? { kind: "room", index: ri } : si ? { kind: "stair", id: si } : di ? { kind: "dim", id: di } : hitTest(model.walls, raw.x, raw.y)));
     }
   };
 
@@ -1101,6 +1140,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
       if (sel.kind === "window") return { ...m, windows: m.windows.filter((w) => w.id !== sel.id) };
       if (sel.kind === "room") return sel.index < m.rooms.length ? { ...m, rooms: m.rooms.filter((_, i) => i !== sel.index) } : m;
       if (sel.kind === "stair") return { ...m, flights: flightsOf(m).filter((f) => f.id !== sel.id) };
+      if (sel.kind === "dim") return { ...m, dims: m.dims.filter((x) => x.id !== sel.id) };
       return { ...m, walls: m.walls.filter((w) => w.id !== sel.id) };
     });
     setSel(null);
@@ -1124,6 +1164,18 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
   const updStair = (fn) => {
     if (!sel || sel.kind !== "stair") return;
     change((m) => ({ ...m, flights: flightsOf(m).map((f) => (f.id === sel.id ? fn(f) : f)) }));
+  };
+  // Dimension edits (lib/cad/dims), each one undo step.
+  const updDim = (fn) => {
+    if (!sel || sel.kind !== "dim") return;
+    change((m) => ({ ...m, dims: m.dims.map((x) => (x.id === sel.id ? fn(x) : x)) }));
+  };
+  // Show dimensions: all of them at once, nothing deleted; saved with the
+  // sketch and one undo step, like the Floor plan settings.
+  const toggleDims = () => {
+    if (sel && sel.kind === "dim") setSel(null);
+    if (dimP1) setDimP1(null);
+    change((m) => setDimsShown(m, !dimsShown(m)));
   };
   const toggleEscape = () => {
     if (!sel || sel.kind !== "window") return;
@@ -1403,7 +1455,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
     if (layers.stairs && model.stairs) g.push(<StairNode key="stairs" s={model.stairs} />);
     // Stairs and voids at the plan's scale, as they will print.
     if (layers.stairs) flightsOf(model).forEach((f) => g.push(<FlightNode key={"st" + f.id} f={f} scale={sheetPlan.scale} selected={!!sel && sel.kind === "stair" && sel.id === f.id} />));
-    if (layers.dims) g.push(<g key="dims">{model.dims.map((d) => <DimNode key={d.id} d={d} />)}</g>);
+    if (dimsShown(model)) g.push(<g key="dims">{model.dims.map((d) => <DimNode key={d.id} d={d} selected={!!sel && sel.kind === "dim" && sel.id === d.id} />)}</g>);
     if (layers.rooms) {
       // Automatic area: worked out from the walls, none when not enclosed.
       // Older labels show the area typed in, as always.
@@ -1559,6 +1611,10 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
     const r = model.rooms[dragUi.index], a = r ? (isAuto(r) ? areaAt(spaces, r.x, r.y) : r.area || null) : null;
     const wr = wrapRef.current?.getBoundingClientRect() || { left: 0, top: 0 };
     if (r && (a != null || isAuto(r))) hud = <div className="cadv__hud" style={{ left: cur.sx - wr.left, top: cur.sy - wr.top }}>{a != null ? <>Area <b>{a.toFixed(1)} m&#178;</b></> : onWall(spaces, r.x, r.y) ? "On a wall" : "Not enclosed"}</div>;
+  } else if (dragUi && dragUi.kind === "dim") {
+    // How far the line now stands off what it measures.
+    const wr = wrapRef.current?.getBoundingClientRect() || { left: 0, top: 0 };
+    hud = <div className="cadv__hud" style={{ left: cur.sx - wr.left, top: cur.sy - wr.top }}>Off the points <b>{fmtMM(dragUi.off)} mm</b></div>;
   } else if (dragUi) {
     const gw = model.walls.find((w) => w.id === dragUi.id);
     const wr = wrapRef.current?.getBoundingClientRect() || { left: 0, top: 0 };
@@ -1569,6 +1625,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
   const selWin = sel && sel.kind === "window" ? model.windows.find((w) => w.id === sel.id) : null;
   const selRoom = sel && sel.kind === "room" ? model.rooms[sel.index] || null : null;
   const selStair = sel && sel.kind === "stair" ? flightsOf(model).find((f) => f.id === sel.id) || null : null;
+  const selDim = sel && sel.kind === "dim" && dimsShown(model) ? model.dims.find((x) => x.id === sel.id) || null : null;
   // While the Stairs tool is on: what a drag draws (a flight, or a void).
   const stairKindChooser = tool === "stairs" && (
     <>
@@ -1608,7 +1665,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
   const typedCloses = !!typedLen && flags.chain && run && runEnd(true, run, typedEnd()) === run.start;
   const chained = flags.chain && run && run.walls > 0;
   const act = TOUCH ? "Tap" : "Click";
-  const moveSel = !sel ? null : sel.kind === "wall" ? "Drag the wall or a corner" : sel.kind === "room" ? "Drag the label" : sel.kind === "stair" ? "Drag the stairs" : "Drag it along its wall";
+  const moveSel = !sel ? null : sel.kind === "wall" ? "Drag the wall or a corner" : sel.kind === "room" ? "Drag the label" : sel.kind === "stair" ? "Drag the stairs" : sel.kind === "dim" ? "Drag it away from the wall" : "Drag it along its wall";
   const statusParts = dragUi ? (TOUCH ? ["Lift your finger to place it"] : ["Release to place it", ["esc", "put it back"]])
     : isWallTool && draftPts.length && typedLen ? [`Length ${typedLen} mm`, ["enter", typedCloses ? "close the shape" : "place"], ["backspace", "edit"], ["esc", "cancel"]]
     : isWallTool && draftPts.length ? (TOUCH ? [chained ? "Tap the next point" : "Tap the end point", chained ? "Finish run in the inspector ends it" : null]
@@ -1715,6 +1772,8 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
         <TbGroup label="View">
           <TbMenu icon={SlidersHorizontal} label="View" title="View options">
             <TbMenuItem icon={Grid3x3} label="Grid" checked={layers.grid} onClick={() => setLayers((l) => ({ ...l, grid: !l.grid }))} />
+            <TbMenuItem icon={DimIcon} label="Show dimensions" checked={dimsShown(model)} onClick={toggleDims}
+              title={dimsShown(model) ? "Hide every dimension (none are deleted)" : "Show the dimensions again"} />
             <TbMenuItem icon={Magnet} label="Snap to grid" checked={flags.gridSnap} onClick={() => setFlags((f) => ({ ...f, gridSnap: !f.gridSnap }))} />
             <TbMenuItem icon={Compass} label="Lock angles (45°)" checked={flags.ortho} onClick={() => setFlags((f) => ({ ...f, ortho: !f.ortho }))} />
             <TbMenuItem icon={Crosshair} label="Snap to walls" checked={flags.wallSnap} onClick={() => setFlags((f) => ({ ...f, wallSnap: !f.wallSnap }))} />
@@ -1798,10 +1857,14 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
               <section>
                 <SectionLabel className="mb-1">Layers</SectionLabel>
                 {LAYER_LIST.map(([id, label]) => {
-                  const on = layers[id];
+                  // Dimensions: the same Show dimensions as the View menu (saved with the sketch).
+                  const on = id === "dims" ? dimsShown(model) : layers[id];
                   return (
                     <button key={id} type="button" role="switch" aria-checked={on} title={on ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-                      onClick={() => { if (on && sel && SEL_LAYER[sel.kind] === id) setSel(null); setLayers((l) => ({ ...l, [id]: !l[id] })); }}
+                      onClick={() => {
+                        if (id === "dims") { toggleDims(); return; }
+                        if (on && sel && SEL_LAYER[sel.kind] === id) setSel(null); setLayers((l) => ({ ...l, [id]: !l[id] }));
+                      }}
                       className="w-full flex items-center gap-2.5 px-1.5 h-9 rounded-lg text-left hover:bg-slate-200/60 dark:hover:bg-white/5 transition-colors">
                       <span className={`flex-1 text-[13px] font-medium ${on ? "text-slate-800 dark:text-slate-100" : "text-slate-500 dark:text-slate-400 line-through decoration-slate-400/60"}`}>{label}</span>
                       {on ? <Eye size={17} className="shrink-0 text-[#1C6F7C] dark:text-[#5FD0E0]" /> : <EyeOff size={17} className="shrink-0 text-slate-500 dark:text-slate-400" />}
@@ -1921,6 +1984,18 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
                   <PanelAction danger onClick={deleteSel} className="w-full mt-5"><Trash2 size={14} /> Delete stairs</PanelAction>
                   {stairKindChooser}
                 </>
+              ) : selDim ? (
+                <>
+                  <div className="text-[15px] font-semibold text-slate-900 dark:text-slate-100" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>Dimension</div>
+                  <div className={`mt-1 mb-4 ${PANEL_HELP}`}>Drag it on the plan to move it nearer to or further from what it measures; drag it past, and it goes over to the other side.</div>
+                  <ScheduleRows rows={[["Length", dimFigure(selDim) + " mm"]]} />
+                  <div className="mt-4 space-y-2">
+                    <MmField label="Off the points" value={selDim.off || 0} min={0} max={20000} onCommit={(v) => updDim((d) => setDimOff(d, v))} />
+                  </div>
+                  <PanelAction onClick={() => updDim(flipDim)} className="w-full mt-4">Flip side</PanelAction>
+                  <PanelAction onClick={toggleDims} className="w-full mt-2">Hide all dimensions</PanelAction>
+                  <PanelAction danger onClick={deleteSel} className="w-full mt-5"><Trash2 size={14} /> Delete dimension</PanelAction>
+                </>
               ) : selRoom ? (
                 <>
                   <div className="text-[15px] font-semibold text-slate-900 dark:text-slate-100" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>Room</div>
@@ -1936,6 +2011,12 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
                 <>
                   <div className="text-[15px] font-semibold text-slate-900 dark:text-slate-100" style={{ fontFamily: "var(--font-space-grotesk), sans-serif" }}>{TOOL_NAME[tool]}</div>
                   <div className={`mt-1 ${PANEL_HELP}`}>{hint}</div>
+                  {tool === "dim" && !dimsShown(model) && model.dims.length > 0 && (
+                    <>
+                      <div className={`mt-2 ${PANEL_HELP}`}>Dimensions are hidden. The next one you place shows them all again.</div>
+                      <PanelAction onClick={toggleDims} className="w-full mt-3">Show dimensions</PanelAction>
+                    </>
+                  )}
                   {isWallTool && flags.chain && <div className={`mt-2 ${PANEL_HELP}`}>Chain walls is on: each wall starts where the last one ended. Click the first point again to close the shape.</div>}
                   {/* No Esc key on touch: this ends an open run (the walls stay). */}
                   {isWallTool && flags.chain && draftPts.length > 0 && run && run.walls > 0 && (
@@ -1964,7 +2045,7 @@ export default function CadSketch({ title = "Maple House \u2014 First floor", re
                   )}
                   {stairKindChooser}
                   <SectionLabel className="mt-6 mb-1">Plan</SectionLabel>
-                  <ScheduleRows rows={[["Walls", model.walls.length], ["Doors", model.doors.length], ["Windows", model.windows.length], ["Rooms", model.rooms.length], ["Dimensions", model.dims.length], ["Stairs", flightsOf(model).length + (model.stairs ? 1 : 0)]]} />
+                  <ScheduleRows rows={[["Walls", model.walls.length], ["Doors", model.doors.length], ["Windows", model.windows.length], ["Rooms", model.rooms.length], ["Dimensions", dimsShown(model) || !model.dims.length ? model.dims.length : `${model.dims.length} (hidden)`], ["Stairs", flightsOf(model).length + (model.stairs ? 1 : 0)]]} />
                 </>
               )}
             </div>
@@ -2048,6 +2129,7 @@ const CSS = `
 .cadv-boundary{stroke:#38B24A}
 .cadv-dim-txt{font-family:var(--font-jetbrains-mono),monospace; fill:#2C3E50}
 .cadv-dim-txt.crit{fill:#C4564B}
+.cadv-dim-txt.sel{fill:#2C97A8}
 .cadv-room{font-family:var(--font-jetbrains-mono),monospace; fill:#2C3E50}
 .cadv-room .nm{font-weight:600; letter-spacing:.08em}
 .cadv-room .ar{fill:#6E7B88}
