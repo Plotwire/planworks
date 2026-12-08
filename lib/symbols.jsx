@@ -728,9 +728,9 @@ export const LIBRARY_CATEGORIES = [
   // Drawing marks (floor links, lib/symbolDrafts/marks.jsx): marks on the
   // drawing, not things to buy or fit. Never on the quote.
   { key: "marks",        label: "Drawing marks",         colour: "heating"   },
-  // The Labelled box and circle (lib/labelledShapes.js): plain shapes the user
+  // The Custom box and circle (lib/labelledShapes.js): plain shapes the user
   // names. Counted on the quote by their name.
-  { key: "shapes",       label: "Labelled shapes",       colour: "heating"   },
+  { key: "shapes",       label: "Custom symbols",        colour: "heating"   },
 ];
 
 // How a symbol's items are bought: the groups a materials list or order would
@@ -845,7 +845,7 @@ export const CATALOGUE = [
 
 // The newer symbols' legend text, alongside the originals' (which are untouched).
 for (const s of NEWER_SYMBOLS) {
-  // A labelled shape has no mounting height (height: ""), so none is shown.
+  // A custom shape has no mounting height (height: ""), so none is shown.
   if (!SYMBOL_META[s.id]) SYMBOL_META[s.id] = { description: s.description || s.name, height: s.height ?? "Per location" };
 }
 

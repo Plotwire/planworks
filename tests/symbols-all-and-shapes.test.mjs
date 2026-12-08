@@ -1,5 +1,5 @@
 // Every symbol from inside a drawing (My symbols | All symbols), and the
-// labelled box and circle the user names. Run: npm test
+// custom box and circle the user names. Run: npm test
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import * as NOW from "../lib/boqTemplate.js";
 import * as SH from "../lib/labelledShapes.js";
 import { pdfFontText } from "../lib/symbolPdf.js";
 import { symbolSection, SYMBOL_SECTIONS } from "../lib/quoteSections.js";
-// The quote code exactly as it was on master before labelled shapes (41cd351).
+// The quote code exactly as it was on master before custom shapes (41cd351).
 import * as WAS from "./fixtures/boqTemplate-41cd351.js";
 // The old line-by-line layout, as saved before families (8197fbf).
 import * as OLD from "./fixtures/boqTemplate-8197fbf.js";
@@ -20,8 +20,8 @@ const PALETTE = between(SP, "export function Palette(", "\n/* ====");
 
 const META = {
   sock_dso_ll: { description: "Double socket", height: "450mm" },
-  lb_box: { description: "Labelled box", height: "" },
-  lb_circle: { description: "Labelled circle", height: "" },
+  lb_box: { description: "Custom box", height: "" },
+  lb_circle: { description: "Custom circle", height: "" },
 };
 const drawingOf = (placed) => ({ meta: { projectName: "Plant room" }, sheets: [{ placed }] });
 const sym = (symbolId, extra = {}) => ({ symbolId, ...extra });
@@ -70,22 +70,38 @@ test("search works in both views; in My symbols the rest of the library shows un
   assert.doesNotMatch(PALETTE, /saveSymbolPicks/);
 });
 
-test("My symbols is the panel as it was, plus the labelled shapes offered to everyone", () => {
+test("My symbols is the panel as it was, plus the custom shapes offered to everyone", () => {
   assert.match(PALETTE, /const out = pickerGroups\(picksFromSettings\(symbolLibrary\)\)/);
-  assert.match(PALETTE, /offer\("Labelled shapes", LABELLED_SHAPES, "shapes"\);\n\s+offer\("Floor links", FLOOR_LINKS, "marks"\);/);
+  assert.match(PALETTE, /offer\("Custom symbols", LABELLED_SHAPES, "shapes"\);\n\s+offer\("Floor links", FLOOR_LINKS, "marks"\);/);
   // Ticked already: joins its group, never shown twice.
   assert.match(PALETTE, /ids\.filter\(\(id\) => !have\.has\(id\)\)/);
   assert.match(PALETTE, /if \(same\) same\.items\.push\(\.\.\.items\); else out\.push\(\{ label, items \}\);/);
 });
 
-// ---- B) Labelled box and circle -------------------------------------------------
+test("they are called Custom box, Custom circle, Custom symbols; a search for labelled still finds them", () => {
+  const shapes = src("lib/symbolDrafts/shapes.jsx");
+  assert.match(shapes, /name: "Custom box", code: "CUSTOM-BOX"[\s\S]*?description: "Custom box", searchWords: `\$\{ALSO\} square`/);
+  assert.match(shapes, /name: "Custom circle", code: "CUSTOM-CIRCLE"[\s\S]*?description: "Custom circle", searchWords: `\$\{ALSO\} round`/);
+  assert.match(shapes, /const ALSO = "labelled label shape";/);
+  assert.match(src("lib/symbols.jsx"), /\{ key: "shapes", +label: "Custom symbols", +colour: "heating" +\}/);
+  // The panel's search and the Symbol Library's search both look at them.
+  assert.match(PALETTE, /String\(sym\.searchWords \|\| ""\)\.toLowerCase\(\)\.includes\(q\)/);
+  assert.match(src("components/SymbolLibrary.jsx"), /\[s\.name, s\.code, SYMBOL_META\[s\.id\]\?\.description, s\.materials, s\.searchWords\]/);
+  // "Labelled" is never shown: only kept as a search word and in the ids.
+  for (const f of ["lib/symbolDrafts/shapes.jsx", "lib/symbols.jsx", "lib/labelledShapes.js", "components/SheetParts.jsx"]) {
+    const shown = src(f).split("\n").filter((l) => /"[^"]*\blabelled\b[^"]*"/i.test(l) && !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l) && !/searchWords|const ALSO|aria-labelledby|data-tools-labelled/.test(l));
+    assert.deepEqual(shown, [], f);
+  }
+});
+
+// ---- B) Custom box and circle -------------------------------------------------
 test("a shape's name and text: one line, trimmed, at most 40 and 4 characters", () => {
   assert.equal(SH.cleanShapeName("Wiska\nbox   150"), "Wiska box 150");
   assert.equal([...SH.cleanShapeName("x".repeat(60))].length, 40);
   assert.equal(SH.cleanShapeText("WBXYZ"), "WBXY");
   assert.equal(SH.cleanShapeText("😀😀😀😀😀"), "😀😀😀😀"); // whole characters, never half of one
-  assert.equal(SH.shapeName(box()), "Labelled box");
-  assert.equal(SH.shapeName(circle("   ")), "Labelled circle");
+  assert.equal(SH.shapeName(box()), "Custom box");
+  assert.equal(SH.shapeName(circle("   ")), "Custom circle");
   assert.equal(SH.shapeName(box("  Wiska box ")), "Wiska box");
   assert.equal(SH.shapeText(box("x", " WB ")), "WB");
   assert.equal(SH.shapeText(box()), "");
@@ -98,7 +114,7 @@ test("a shape's name and text: one line, trimmed, at most 40 and 4 characters", 
   assert.deepEqual([1, 2, 3, 4].map((n) => SH.shapeTextSize("W".repeat(n), true)), [15, 12, 9, 7.5]);
 });
 
-test("the quote counts labelled shapes by name, one line each, with no price, product or spec", () => {
+test("the quote counts custom shapes by name, one line each, with no price, product or spec", () => {
   const d = drawingOf([
     box("Wiska box", "WB"), box("wiska  box"), circle("Wiska Box", "WB"), box("Wiska box"),
     box(), box(""), circle(),
@@ -106,9 +122,9 @@ test("the quote counts labelled shapes by name, one line each, with no price, pr
   ]);
   const boq = NOW.buildInitialBoq(d, META, () => null, null, {});
   assert.deepEqual(shapeLines(boq), [
+    { item: "Custom box", qty: 2, rate: 0, spec: "", shape: "shape:custom box" },
+    { item: "Custom circle", qty: 1, rate: 0, spec: "", shape: "shape:custom circle" },
     { item: "JB 100", qty: 1, rate: 0, spec: "", shape: "shape:jb 100" },
-    { item: "Labelled box", qty: 2, rate: 0, spec: "", shape: "shape:labelled box" },
-    { item: "Labelled circle", qty: 1, rate: 0, spec: "", shape: "shape:labelled circle" },
     { item: "Wiska box", qty: 4, rate: 0, spec: "", shape: "shape:wiska box" },
   ]);
   for (const it of all(boq).filter((i) => i.shape)) assert.equal(sectionOf(boq, it), "other");
@@ -125,12 +141,12 @@ test("re-opening keeps the user's price and wording, follows the count, and a de
   const d2 = drawingOf([box("Wiska box"), box("Wiska box"), circle("wiska box"), box()]);
   const again = NOW.reconcileBoq(boq, d2, META, () => null);
   assert.deepEqual(shapeLines(again), [
-    { item: "Labelled box", qty: 1, rate: 0, spec: "", shape: "shape:labelled box" },
+    { item: "Custom box", qty: 1, rate: 0, spec: "", shape: "shape:custom box" },
     { item: "Wiska adaptable box 150", qty: 3, rate: 12.5, spec: "", shape: "shape:wiska box" },
   ]);
   // Deleted on the quote (SheetParts removeItem keeps its key): not back on re-open.
-  const gone = { ...again, dismissed: [NOW.lineKey(all(again).find((i) => i.shape === "shape:labelled box"))], sections: again.sections.map((s) => ({ ...s, items: s.items.filter((i) => i.shape !== "shape:labelled box") })) };
-  assert.deepEqual(gone.dismissed, ["shape:labelled box"]);
+  const gone = { ...again, dismissed: [NOW.lineKey(all(again).find((i) => i.shape === "shape:custom box"))], sections: again.sections.map((s) => ({ ...s, items: s.items.filter((i) => i.shape !== "shape:custom box") })) };
+  assert.deepEqual(gone.dismissed, ["shape:custom box"]);
   assert.deepEqual(shapeLines(NOW.reconcileBoq(gone, d2, META, () => null)).map((l) => l.item), ["Wiska adaptable box 150"]);
   // All gone from the drawing: the line goes too.
   assert.deepEqual(shapeLines(NOW.reconcileBoq(boq, drawingOf([sym("sock_dso_ll")]), META, () => null)), []);
@@ -146,7 +162,7 @@ test("an older quote in the line-by-line layout counts them by name too", () => 
   assert.equal(ln.rate, 0);
 });
 
-// Drawings without labelled shapes: the quote is exactly as master made it.
+// Drawings without custom shapes: the quote is exactly as master made it.
 const POOL = [
   "sock_sso_ll", "sock_dso_ll", "sock_dso_hl", "pw_dso_rcd", "pw_dso_wp", "sock_fcu", "spur_unsw", "sock_tv", "data_point",
   "data_ont", "sw_light", "sw_2g", "sw_2way", "sw_dimmer", "sw_pull", "sec_pir", "iso_dp", "iso_rotary", "ev_charger",
@@ -154,7 +170,7 @@ const POOL = [
 ];
 function rng(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
 function randomDrawing(r) { const ids = []; for (const id of POOL) { const n = Math.floor(r() * 4) - 1; for (let i = 0; i < n; i++) ids.push(id); } return drawingOf(ids.map((id) => sym(id))); }
-test("a drawing without labelled shapes gets exactly the quote it got before", () => {
+test("a drawing without custom shapes gets exactly the quote it got before", () => {
   for (let seed = 1; seed <= 40; seed++) {
     const r = rng(seed);
     const d = randomDrawing(r), later = randomDrawing(r);
@@ -171,7 +187,7 @@ test("a drawing without labelled shapes gets exactly the quote it got before", (
   }
 });
 
-test("both labelled shapes are in the quote's Other section", () => {
+test("both custom shapes are in the quote's Other section", () => {
   assert.ok(SYMBOL_SECTIONS.other.includes("lb_box") && SYMBOL_SECTIONS.other.includes("lb_circle"));
   assert.equal(symbolSection("lb_box"), "other");
   assert.equal(symbolSection("lb_circle"), "other");
@@ -226,7 +242,7 @@ test("the inspector: Name and Text in the shape, one undo step per field while t
   assert.match(EPT, /updateShape=\{readOnly \? null : updateShape\}/);
 });
 
-test("stamping a labelled shape repeats the last one's name and text", () => {
+test("stamping a custom shape repeats the last one's name and text", () => {
   const stamp = between(EPT, "const stampAt = ({ x, y }) => {", "\n  };");
   assert.match(stamp, /const sameShape = last && last\.symbolId === stampId && isLabelledShape\(stampId\);/);
   assert.match(stamp, /\.\.\.\(sameShape && last\.shapeName \? \{ shapeName: last\.shapeName \} : null\),/);

@@ -1526,7 +1526,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (!tryUsageRef.current.canAdd(1)) { tryPrompt.show(LOCKED.limit); return; } // Try mode: at the limit
     snapshot();
     const last = placed.find(p => p.id === lastStampRef.current);
-    // A labelled box or circle takes the name and text of the one stamped
+    // A custom box or circle takes the name and text of the one stamped
     // before it, so naming the first names the run.
     const sameShape = last && last.symbolId === stampId && isLabelledShape(stampId);
     const newItem = {
@@ -2585,7 +2585,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       ),
     });
   };
-  // A labelled box or circle's Name or Text in the shape (lib/labelledShapes.js).
+  // A custom box or circle's Name or Text in the shape (lib/labelledShapes.js).
   // One undo step per field while typing in it.
   const updateShape = (field, val) => {
     const id = selectedId;
@@ -3627,7 +3627,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     tool === "stamp" ? "copy" :
     "default";
 
-  // The current sheet's legend entries: each symbol once, and a labelled box
+  // The current sheet's legend entries: each symbol once, and a custom box
   // or circle once per name (SheetParts legendItemsFor, shared with print).
   const legendItems = useMemo(() => legendItemsFor(placed), [placed]);
 

@@ -1,5 +1,5 @@
 /* ============================================================================
- * Labelled shapes (8 Dec 2026): the Labelled box and the Labelled circle.
+ * Custom symbols (8 Dec 2026): the Custom box and the Custom circle.
  *
  * A plain square or circle the user names (lib/labelledShapes.js): up to 4
  * characters inside it ("WB") and a Name for the legend and the quote
@@ -7,7 +7,7 @@
  * drawn by shapeGlyph() with its own text, everywhere a placed symbol is
  * drawn (editor, print, PDF, legend), through SheetParts symbolGlyph().
  *
- * Offered in the editor's palette to every account under "Labelled shapes"
+ * Offered in the editor's palette to every account under "Custom symbols"
  * (components/SheetParts.jsx Palette), not through the Symbol Library ticks.
  * ========================================================================= */
 
@@ -35,9 +35,13 @@ export function shapeGlyph(id, text) {
   );
 }
 
+// searchWords: other words a search finds them by (their first name,
+// "Labelled box / circle", is kept as one).
+const ALSO = "labelled label shape";
+
 export const SHAPE_SYMBOLS = [
-  { id: LABELLED_BOX, name: "Labelled box", code: "LB-BOX", category: SH, materials: GI, height: "",
-    description: "Labelled box", svg: <Outline/> },
-  { id: LABELLED_CIRCLE, name: "Labelled circle", code: "LB-CIRCLE", category: SH, materials: GI, height: "",
-    description: "Labelled circle", svg: <Outline circle/> },
+  { id: LABELLED_BOX, name: "Custom box", code: "CUSTOM-BOX", category: SH, materials: GI, height: "",
+    description: "Custom box", searchWords: `${ALSO} square`, svg: <Outline/> },
+  { id: LABELLED_CIRCLE, name: "Custom circle", code: "CUSTOM-CIRCLE", category: SH, materials: GI, height: "",
+    description: "Custom circle", searchWords: `${ALSO} round`, svg: <Outline circle/> },
 ];

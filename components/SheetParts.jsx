@@ -110,7 +110,7 @@ function unflipText(node) {
   const kids = node.props && node.props.children;
   return kids == null ? node : React.cloneElement(node, undefined, ...React.Children.toArray(kids).map(unflipText));
 }
-// item: the placed symbol, for a labelled box or circle's own text inside it
+// item: the placed symbol, for a custom box or circle's own text inside it
 // (lib/labelledShapes.js); every other symbol draws the same whatever item.
 export function symbolGlyph(sym, flip, item = null) {
   const text = item && isLabelledShape(sym.id) ? shapeText(item) : "";
@@ -127,7 +127,7 @@ export function symbolGlyph(sym, flip, item = null) {
 }
 
 // A sheet's legend entries: each symbol once, in the order first placed. A
-// labelled box or circle is an entry per name (shapeLegendKey), showing its
+// custom box or circle is an entry per name (shapeLegendKey), showing its
 // shape with its text, then its name; two names never merge.
 //   [{ id, symbolId, symbol, meta: { description, height }, item? }]
 export function legendItemsFor(placed) {
@@ -608,7 +608,7 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
   const [openCats, setOpenCats] = useState(() => new Set()); // All: the categories folded open
   const scrollRef = useRef(null);
   const catRefs = useRef({});
-  // After the ticked symbols, the labelled box and circle
+  // After the ticked symbols, the custom box and circle
   // (lib/labelledShapes.js) and the floor links (drawing marks,
   // lib/symbolDrafts/marks.jsx): offered to every account, without a tick,
   // unless they're ticked already (then they're in their own group).
@@ -622,7 +622,7 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
       const same = out.find((g) => g.label === label);
       if (same) same.items.push(...items); else out.push({ label, items });
     };
-    offer("Labelled shapes", LABELLED_SHAPES, "shapes");
+    offer("Custom symbols", LABELLED_SHAPES, "shapes");
     offer("Floor links", FLOOR_LINKS, "marks");
     return out;
   }, [symbolLibrary]);
@@ -646,7 +646,8 @@ export function Palette({ onPalettePointerDown, onFurniturePointerDown, symbolSc
   const matches = ({ sym, meta }) =>
     (meta?.description || sym.name).toLowerCase().includes(q) ||
     sym.name.toLowerCase().includes(q) ||
-    String(sym.code || "").toLowerCase().includes(q);
+    String(sym.code || "").toLowerCase().includes(q) ||
+    String(sym.searchWords || "").toLowerCase().includes(q);
   const searchResults = q ? (view === "all" ? everything : all).filter(matches) : null;
   // My symbols: matches from the rest of the library, ready to place.
   const elsewhere = useMemo(() => {
@@ -2794,7 +2795,7 @@ function SymbolInspector({ item, updateLabel, updateShape = null, setRotation, s
         )}
       </div>
 
-      {/* A labelled box or circle (lib/labelledShapes.js): its Name (legend
+      {/* A custom box or circle (lib/labelledShapes.js): its Name (legend
           and quote) and the few characters drawn inside it. */}
       {shape && (
         <div data-shape-inspector="" className="space-y-3">
@@ -3087,7 +3088,7 @@ function WireInspector({ wire, onLine, deleteSelected }) {
 }
 
 function EmptyInspector({ placed, onEditFloorPlan = null }) {
-  // Each symbol by its name; a labelled box or circle by the name the user
+  // Each symbol by its name; a custom box or circle by the name the user
   // gave it, as the quote counts them (lib/labelledShapes.js).
   const counts = {}, names = {};
   placed.forEach(p => {
