@@ -26,8 +26,9 @@ import {
   TopBar, Palette as PalettePanel, Workspace, Inspector,
   FloatingToolbar, ZoomControls, WallTypeChooser, StatusBar, StatusCount, CollapsedPanel, MetaEditor, PrintPreview, BillOfQuantities,
   ProjectManager, SheetTabs, TitleBlockEditor, NotesEditor,
-  ProjectTitleBlockContext,
+  ProjectTitleBlockContext, legendItemsFor,
 } from "@/components/SheetParts";
+import { isLabelledShape, cleanShapeName, cleanShapeText } from "@/lib/labelledShapes";
 import { useApp } from "@/components/AppShell";
 import { withLine, withEnd, lineFromNodes, linesAfterDelete, lineNodes, lineType, symbolGap, squareSnap, DUCT_FLOWS } from "@/lib/lineTypes";
 import { FLOOR_LINK_UP, FLOOR_LINK_DOWN, floorLinkPartner } from "@/lib/symbolDrafts/marks";
@@ -682,6 +683,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const freshZoneRef = useRef(null);       // the zone just drawn: its first name needs no undo step of its own
   const zoneEditSnapRef = useRef(null);    // "id:name" / "id:opacity": that change already has its undo step
   const zoneNameInputRef = useRef(null);
+  const shapeEditSnapRef = useRef(null);   // "id:shapeName" / "id:shapeText": that field already has its undo step
   const cancelZoneDraft = () => { zoneDraftRef.current = null; setZoneDraft(null); setZoneGuide(null); };
   useEffect(() => { if (tool !== "zone") cancelZoneDraft(); }, [tool]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { cancelZoneDraft(); setActiveCorner(null); }, [project.activeSheetId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1524,9 +1526,14 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (!tryUsageRef.current.canAdd(1)) { tryPrompt.show(LOCKED.limit); return; } // Try mode: at the limit
     snapshot();
     const last = placed.find(p => p.id === lastStampRef.current);
+    // A labelled box or circle takes the name and text of the one stamped
+    // before it, so naming the first names the run.
+    const sameShape = last && last.symbolId === stampId && isLabelledShape(stampId);
     const newItem = {
       id: "p_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
       symbolId: stampId, x: snap(x), y: snap(y), rotation: last ? last.rotation || 0 : 0, scale: 1, label: linkLabel(stampId),
+      ...(sameShape && last.shapeName ? { shapeName: last.shapeName } : null),
+      ...(sameShape && last.shapeText ? { shapeText: last.shapeText } : null),
     };
     // Added to the drawing as it is now, not as this render saw it, so two
     // clicks quicker than a redraw both land.
@@ -2578,6 +2585,17 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       ),
     });
   };
+  // A labelled box or circle's Name or Text in the shape (lib/labelledShapes.js).
+  // One undo step per field while typing in it.
+  const updateShape = (field, val) => {
+    const id = selectedId;
+    const it = id && placed.find(p => p.id === id);
+    if (!it || !isLabelledShape(it.symbolId) || readOnly) return;
+    if (field !== "shapeName" && field !== "shapeText") return;
+    const clean = field === "shapeName" ? cleanShapeName(val) : cleanShapeText(val);
+    if (shapeEditSnapRef.current !== `${id}:${field}`) { snapshot(); shapeEditSnapRef.current = `${id}:${field}`; }
+    updateProject({ placed: placed.map(p => (p.id === id ? { ...p, [field]: clean } : p)) });
+  };
   const updateAnnoText = (val) => {
     updateProject({
       annotations: annotations.map(a =>
@@ -3609,15 +3627,9 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     tool === "stamp" ? "copy" :
     "default";
 
-  // The list of distinct symbol IDs used in the current sheet (for the legend)
-  const legendItems = useMemo(() => {
-    const ids = new Set(placed.map(p => p.symbolId));
-    return Array.from(ids).map(id => ({
-      id,
-      symbol: findSymbol(id),
-      meta: SYMBOL_META[id] || { description: findSymbol(id)?.name || id, height: null },
-    })).filter(x => x.symbol);
-  }, [placed]);
+  // The current sheet's legend entries: each symbol once, and a labelled box
+  // or circle once per name (SheetParts legendItemsFor, shared with print).
+  const legendItems = useMemo(() => legendItemsFor(placed), [placed]);
 
   // Title-block view: sheet name + drawing number come from the active sheet.
   // Leaving the editor must never lose a drawing. One that already has a cloud
@@ -4275,6 +4287,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               selectedWire={selectedWireId ? wires.find(w => w.id === selectedWireId) || null : null}
               onLine={readOnly ? null : (type, arrows) => { snapshot(); updateProject({ wires: wires.map(w => w.id === selectedWireId ? withLine(w, type, arrows) : w) }); }}
               updateLabel={updateLabel}
+              updateShape={readOnly ? null : updateShape}
               updateAnnoText={updateAnnoText}
               onCalloutText={readOnly ? null : onCalloutText}
               onCalloutColour={readOnly ? null : onCalloutColour}
