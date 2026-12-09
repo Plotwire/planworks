@@ -35,6 +35,8 @@ import { FLOOR_LINK_UP, FLOOR_LINK_DOWN, floorLinkPartner } from "@/lib/symbolDr
 import { openSketch } from "@/lib/device/sketches";
 import { SHEET, DRAW } from "@/lib/cad/sheet";
 import { applyPlanToSheet, scaleLabel, outsideNote, PLAN_PX } from "@/lib/cad/planScale";
+import { isWallSheet, cleanWall, wallScaleLabel, remapWallSheet, wallOutsideNote, nextWallName, wallSheetFields } from "@/lib/wallView";
+import { AddWallDialog } from "@/components/WallView";
 import { DEFAULT_TITLEBLOCK } from "@/lib/titleBlock";
 import { normaliseWireStrength, wireStrengthField } from "@/lib/wireStrength";
 import { presetsSnapshot } from "@/lib/boqTemplate";
@@ -128,6 +130,9 @@ function notesToText(n) {
 
 const sid = () => "s_" + Math.random().toString(36).slice(2, 9);
 
+// Import (or a dropped file) on a wall view (lib/wallView).
+const WALL_NO_PLAN = "A wall view is drawn from its size, so it doesn't take a plan. To import a plan, add a floor: + Add, then Floor.";
+
 // A sheet holds one drawing (one floor). bgImage = imported plan. Each sheet
 // has its OWN editable free-text notes.
 function freshSheet(name = "Ground floor") {
@@ -180,6 +185,8 @@ function normaliseProject(p) {
       // The sketch this sheet's plan was drawn in (Edit floor plan). Kept only
       // when present, so sheets without one are unchanged.
       ...(s.sketchId ? { sketchId: s.sketchId } : {}),
+      // A wall view (lib/wallView): kept only on one, so floors are unchanged.
+      ...(isWallSheet(s) ? wallSheetFields(s.wall) : {}),
     }));
     // Wire lines: kept only when not Standard, so older drawings are unchanged.
     return { meta, notes: projNotesText, boq: p.boq || null, ...presetsField(p.quotePresets), titleBlock: p.titleBlock || null, colourMode: p.colourMode || "colour", ...wireStrengthField(p.wireStrength), sheets, activeSheetId: sheets.find(s => s.id === p.activeSheetId) ? p.activeSheetId : sheets[0].id };
@@ -543,7 +550,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const effectiveTitleBlock = project.titleBlock || accountTitleBlock || DEFAULT_TITLEBLOCK;
 
   // Drawing-level fields live on the active sheet; everything else on the project.
-  const DRAW_FIELDS = ["bgImage", "placed", "furniture", "walls", "wires", "annotations", "notes"];
+  // wall: a wall view's settings (lib/wallView), only ever in its own undo steps.
+  const DRAW_FIELDS = ["bgImage", "placed", "furniture", "walls", "wires", "annotations", "notes", "wall"];
   // Patch the project. Any drawing fields in the patch are routed into the
   // currently active sheet, so all existing handlers keep working unchanged.
   const updateProject = useCallback((patch) => {
@@ -878,16 +886,21 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // bounded by margins, legend column, notes column, and title block.
 
   // ---------- Undo / Redo ----------
+  // A wall view's settings go in each step too (they move what is placed:
+  // remapWallSheet), so undo puts the wall and its items back together.
+  // Only on a wall view: a floor's steps are as they were.
+  const activeWall = isWallSheet(activeSheet) ? activeSheet.wall : null;
+  const wallStep = activeWall ? { wall: activeWall } : {};
   const snapshot = useCallback(() => {
-    setHistory(h => [...h.slice(-49), { placed, wires, annotations, furniture, walls }]);
+    setHistory(h => [...h.slice(-49), { placed, wires, annotations, furniture, walls, ...(activeWall ? { wall: activeWall } : {}) }]);
     setFuture([]);
-  }, [placed, wires, annotations, furniture, walls]);
+  }, [placed, wires, annotations, furniture, walls, activeWall]);
 
   const undo = () => {
     setHistory(h => {
       if (!h.length) return h;
       const prev = h[h.length - 1];
-      setFuture(f => [{ placed, wires, annotations, furniture, walls }, ...f].slice(0, 50));
+      setFuture(f => [{ placed, wires, annotations, furniture, walls, ...wallStep }, ...f].slice(0, 50));
       updateProject(prev);
       return h.slice(0, -1);
     });
@@ -896,7 +909,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     setFuture(f => {
       if (!f.length) return f;
       const next = f[0];
-      setHistory(h => [...h, { placed, wires, annotations, furniture, walls }].slice(-50));
+      setHistory(h => [...h, { placed, wires, annotations, furniture, walls, ...wallStep }].slice(-50));
       updateProject(next);
       return f.slice(1);
     });
@@ -917,6 +930,20 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       const s = freshSheet(name);
       return { ...p, sheets: [...p.sheets, s], activeSheetId: s.id };
     });
+    setSelectedId(null); setSelectedAnnoId(null); setWireStart(null);
+    setHistory([]); setFuture([]);
+    setTimeout(fitToScreen, 60);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // + Add -> Wall view (lib/wallView, components/WallView AddWallDialog): a
+  // sheet of its own with the wall drawn to scale from its size.
+  const [addWallOpen, setAddWallOpen] = useState(false);
+  const addWallSheet = useCallback((name, wall) => {
+    setProject(p => {
+      const s = { ...freshSheet(name), ...wallSheetFields(wall) };
+      return { ...p, sheets: [...p.sheets, s], activeSheetId: s.id };
+    });
+    setAddWallOpen(false);
     setSelectedId(null); setSelectedAnnoId(null); setWireStart(null);
     setHistory([]); setFuture([]);
     setTimeout(fitToScreen, 60);
@@ -1095,6 +1122,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
 
   const handleFile = async (file) => {
     if (!file || cropLockRef.current) return;
+    // A wall view is drawn from its size: no plan goes on it.
+    if (isWallSheet(projectRef.current.sheets.find(s => s.id === activeSheetIdRef.current))) { window.alert(WALL_NO_PLAN); return; }
     cropLockRef.current = true;
     // By its bytes too: a PDF taken for a picture is drawn at 1 pixel per
     // point by Safari, and stored like that (lib/pdfPlan.js).
@@ -1673,6 +1702,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     e.preventDefault();
     setDraggingFile(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      if (isWallSheet(activeSheet)) { window.alert(WALL_NO_PLAN); return; }
       handleFile(e.dataTransfer.files[0]);
       return;
     }
@@ -3720,10 +3750,25 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     : TOUCH ? ["Drag symbols in from the palette", "tap to select", "pinch to zoom"]
     : ["Drag symbols in from the palette", ["w", "wire"], ["n", "note"], ["space+drag", "to pan"]];
 
+  // A wall view's title block shows its own scale (lib/wallView), set in its
+  // settings rather than typed (scaleFixed); floors show the drawing's.
   const displayMeta = useMemo(
-    () => ({ ...meta, sheetName: activeSheet.name, drawingNumber: activeSheet.drawingNumber || "" }),
-    [meta, activeSheet.name, activeSheet.drawingNumber]
+    () => ({ ...meta, sheetName: activeSheet.name, drawingNumber: activeSheet.drawingNumber || "",
+             ...(activeWall ? { scale: wallScaleLabel(activeWall), scaleFixed: true } : {}) }),
+    [meta, activeSheet.name, activeSheet.drawingNumber, activeWall]
   );
+
+  // A wall view's size, scale or grid changed (WallSettings): one undo step;
+  // everything on the wall stays on the same spot of it (remapWallSheet).
+  const changeWall = (next) => {
+    if (!activeWall || readOnly) return;
+    const w = cleanWall(next), old = cleanWall(activeWall);
+    if (JSON.stringify(w) === JSON.stringify(old)) return;
+    snapshot();
+    const r = remapWallSheet(activeSheet, old, w);
+    setActiveSheet({ placed: r.sheet.placed, furniture: r.sheet.furniture, walls: r.sheet.walls, wires: r.sheet.wires, annotations: r.sheet.annotations, wall: w });
+    if (r.outside) setTimeout(() => window.alert(wallOutsideNote(r.outside)), 0);
+  };
 
   return (
     <ProjectTitleBlockContext.Provider value={effectiveTitleBlock}>
@@ -3744,7 +3789,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         theme={theme}
         onToggleTheme={onToggleTheme}
         onShowMeta={() => setShowMeta(true)}
-        onImport={() => fileInputRef.current.click()}
+        onImport={() => (activeWall ? window.alert(WALL_NO_PLAN) : fileInputRef.current.click())}
         onCropScale={activeSheet?.bgImage ? adjustCropScale : null}
         onUndo={undo} onRedo={redo}
         onSave={saveProject} savedFlash={savedFlash}
@@ -3839,6 +3884,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
             activeId={activeSheetId}
             onSwitch={switchSheet}
             onAdd={addSheet}
+            onAddWall={() => setAddWallOpen(true)}
             onRename={renameSheet}
             onDelete={deleteSheet}
           />
@@ -4099,6 +4145,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
             onViewportMouseUp={onViewportMouseUp}
             onViewportDoubleClick={onViewportDoubleClick}
             onDrawingDrop={onDrawingDrop}
+            wall={activeWall}
+            wallName={activeSheet.name}
             onDrawingDragOver={onDrawingDragOver}
             onDrawingDragLeave={onDrawingDragLeave}
             onItemMouseDown={onItemMouseDown}
@@ -4122,7 +4170,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
           {/* Tools, labelled and big, with Floor plan (opens the sketch for
               this drawing, round-tripping back here) at the top. */}
           <FloatingToolbar labelled tool={picking ? "several" : tool} tools={readOnly ? ["select", "wire", "duct"] : ["select", "wire", "duct", "callout", "zone", "several"]}
-            lead={{ label: "Floor plan", icon: FloorPlanIcon, tip: "Floor plan: draw or edit this floor's plan, to scale", onClick: () => openFloorPlan(activeSheet?.sketchId) }}
+            lead={activeWall ? null : { label: "Floor plan", icon: FloorPlanIcon, tip: "Floor plan: draw or edit this floor's plan, to scale", onClick: () => openFloorPlan(activeSheet?.sketchId) }}
             setTool={(t) => {
               if (t === "several") { startPicking(); return; }
               stopPicking();
@@ -4263,7 +4311,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               </button>
             </div>
           )}
-          <StatusBar right={<><SyncStatus view={sync} onClick={onSyncClick} />SHEET A3 · {meta.scale}</>}>
+          <StatusBar right={<><SyncStatus view={sync} onClick={onSyncClick} />SHEET A3 · {displayMeta.scale}</>}>
             {/* The counts always show; the hint after them truncates. */}
             <StatusCount label="SYMBOLS" value={placed.length} />
             <StatusCount label="WIRES" value={wires.length} />
@@ -4303,6 +4351,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
               placed={placed}
               onCollapse={() => setInspectorHidden(true)}
               onEditFloorPlan={planFromSketch && !readOnly ? editFloorPlan : null}
+              wall={activeWall}
+              onWallChange={readOnly ? null : changeWall}
             />
           )
         )}
@@ -4387,6 +4437,10 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
           onNew={newProject}
           onClose={() => setShowProjects(false)}
         />
+      )}
+
+      {addWallOpen && (
+        <AddWallDialog defaultName={nextWallName(sheets)} onAdd={addWallSheet} onClose={() => setAddWallOpen(false)} />
       )}
 
       {/* ==================== FLOOR PLAN — embedded sketch, same window ==================== */}

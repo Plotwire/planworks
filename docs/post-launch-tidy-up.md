@@ -333,3 +333,9 @@ None of these lose work.
   `lib/device/outbox.js`). The status bar still says "Saved on this device",
   but they're lost if the tab is closed before signal returns. To fix, show a
   distinct status for memory-only saves and warn before the tab closes.
+- **Undo and Redo log a React warning** in development ("Cannot update a
+  component while rendering a different component"): `undo` and `redo` in
+  `components/ElectricalPlanTool.jsx` change the drawing from inside the
+  history update. It works, and the warning isn't shown in production. To
+  tidy, read the last step first, then set history, the future list and the
+  drawing side by side. (Seen 9 Dec 2026 while checking the wall view.)

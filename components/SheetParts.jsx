@@ -47,6 +47,8 @@ import { keyText, ariaKeys, SHOW_KBD, TOUCH, CLOSE_MENUS } from "@/components/Sh
 import { SHEET, SHEET_PX_PER_MM, planFootprint, planBox } from "@/lib/cad/sheet";
 import { hasTrueScale, scaleBarFor, validRect, SYMBOL_SCALE } from "@/lib/planCrop";
 import { onStairs } from "@/lib/cad/planScale";
+import { isWallSheet, wallScaleLabel, wallScaleOf } from "@/lib/wallView";
+import { WallBackdrop, WallSettings, drawWallPdf } from "@/components/WallView";
 import { isMissingCode, NEEDS_SIGNAL_ALERT } from "@/components/NeedsSignal";
 import { StatusPill, StatusIcon } from "@/components/StatusMark";
 import { watchSettingsUpload } from "@/lib/device/account";
@@ -474,8 +476,26 @@ export function TbThemeItem({ theme, onClick }) {
  * ========================================================================= */
 // Also the strip over the Sketch a plan canvas: one tab (the sketch), label
 // "Plan", no onAdd so there is no Add floor button.
-export function SheetTabs({ sheets, activeId, onSwitch, onAdd, onRename, onDelete, label = "Drawings" }) {
+// onAddWall: + Add becomes a choice, Floor or Wall view (lib/wallView).
+export function SheetTabs({ sheets, activeId, onSwitch, onAdd, onRename, onDelete, label = "Drawings", onAddWall = null }) {
   const [editingId, setEditingId] = useState(null);
+  const [addMenu, setAddMenu] = useState(null); // the menu's place on screen, while open
+  const addBtnRef = useRef(null);
+  useEffect(() => {
+    if (!addMenu) return;
+    // A press on + Add itself is left to its own click (which closes it).
+    const close = (e) => {
+      if (e.type === "keydown" && e.key !== "Escape") return;
+      if (e.type === "pointerdown" && addBtnRef.current && addBtnRef.current.contains(e.target)) return;
+      setAddMenu(null);
+    };
+    const t = setTimeout(() => { window.addEventListener("pointerdown", close); window.addEventListener("keydown", close); window.addEventListener("resize", close); }, 0);
+    return () => { clearTimeout(t); window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", close); window.removeEventListener("resize", close); };
+  }, [addMenu]);
+  const openAddMenu = () => {
+    const r = addBtnRef.current && addBtnRef.current.getBoundingClientRect();
+    setAddMenu(r ? { left: Math.max(8, Math.min(r.left, window.innerWidth - 228)), top: r.bottom + 4 } : { left: 8, top: 48 });
+  };
   const [draft, setDraft] = useState("");
   // Escape closes the input, and some browsers fire blur when a focused element
   // is removed -- which would commit the very edit we just cancelled. The flag
@@ -530,7 +550,9 @@ export function SheetTabs({ sheets, activeId, onSwitch, onAdd, onRename, onDelet
                 ? "bg-white ring-1 ring-[#3FB7C9]/60 shadow-sm text-slate-900"
                 : "bg-white/10 hover:bg-white/20 text-slate-200"
             }`}>
-            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? "bg-[#3FB7C9]" : "bg-slate-400"}`}/>
+            {isWallSheet(s)
+              ? <span title="Wall view" aria-label="Wall view" className={`w-2 h-1.5 rounded-[1px] shrink-0 ${active ? "bg-[#3FB7C9]" : "bg-slate-400"}`}/>
+              : <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${active ? "bg-[#3FB7C9]" : "bg-slate-400"}`}/>}
             {editingId === s.id ? (
               <input
                 autoFocus value={draft}
@@ -562,13 +584,42 @@ export function SheetTabs({ sheets, activeId, onSwitch, onAdd, onRename, onDelet
           </div>
         );
       })}
-      {onAdd && (
+      {onAdd && !onAddWall && (
       <button
         onClick={onAdd}
         title="Add another drawing (e.g. First floor)"
         className="flex items-center gap-1 px-2.5 my-1.5 rounded-lg text-[11px] font-medium text-[#5fd0e0] hover:bg-white/10 transition-colors shrink-0">
         <Plus size={13}/> Add floor
       </button>
+      )}
+      {onAdd && onAddWall && (
+      <button
+        ref={addBtnRef}
+        onClick={() => (addMenu ? setAddMenu(null) : openAddMenu())}
+        aria-haspopup="menu" aria-expanded={!!addMenu}
+        title="Add a floor or a wall view"
+        className="flex items-center gap-1 px-2.5 my-1.5 rounded-lg text-[11px] font-medium text-[#5fd0e0] hover:bg-white/10 transition-colors shrink-0">
+        <Plus size={13}/> Add
+      </button>
+      )}
+      {addMenu && typeof document !== "undefined" && createPortal(
+        <div role="menu" aria-label="Add" data-add-menu=""
+          onPointerDown={(e) => e.stopPropagation()}
+          // height: the page's "body > div { height: 100% }" would stretch it.
+          style={{ position: "fixed", left: addMenu.left, top: addMenu.top, zIndex: 80, height: "auto" }}
+          className="w-[220px] rounded-xl bg-pw-surface ring-1 ring-pw-line shadow-xl p-1.5 text-pw-ink">
+          <button type="button" role="menuitem" onClick={() => { setAddMenu(null); onAdd(); }}
+            className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-[#ECF8FA] dark:hover:bg-white/5">
+            <div className="text-[12.5px] font-semibold">Floor</div>
+            <div className="text-[10.5px] text-pw-muted">Another floor plan, e.g. First floor</div>
+          </button>
+          <button type="button" role="menuitem" onClick={() => { setAddMenu(null); onAddWall(); }}
+            className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-[#ECF8FA] dark:hover:bg-white/5">
+            <div className="text-[12.5px] font-semibold">Wall view</div>
+            <div className="text-[10.5px] text-pw-muted">One wall drawn to scale, for a wall layout</div>
+          </button>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -1057,6 +1108,7 @@ export function Workspace({
   startRotating,
   multi = null, onViewportPointerDownCapture = null, lineDraft = null,
   lineGuide = null, onLineEndDown = null, callout = null, zone = null,
+  wall = null, wallName = "",
 }) {
   /* ------------------------------------------------------------------------
    * Symbols went blurry on zoom and never recovered.
@@ -1171,6 +1223,8 @@ export function Workspace({
           onLineEndDown={onLineEndDown}
           callout={callout}
           zone={zone}
+          wall={wall}
+          wallName={wallName}
         />
         </div>
       </div>
@@ -1204,6 +1258,7 @@ export function Sheet({
   onWallMouseDown,
   startRotating,
   multi = null, lineDraft = null, lineGuide = null, onLineEndDown = null, callout = null, zone = null,
+  wall = null, wallName = "",
 }) {
   const { access = {} } = useApp();
   const trial = Boolean(access.isTry);
@@ -1279,6 +1334,8 @@ export function Sheet({
         onLineEndDown={onLineEndDown}
         callout={callout}
         zone={zone}
+        wall={wall}
+        wallName={wallName}
       />
 
       {/* TITLE BLOCK */}
@@ -1719,15 +1776,17 @@ function sheetRect(el) {
  * area's bottom-left corner. Its length is true on paper (sheet units per mm
  * along the sheet's width), in the editor, the print page and the PDF, which
  * is made from the print page. Nothing for a fitted plan: that has no scale. */
-function ScaleBar({ bg }) {
-  if (!hasTrueScale(bg)) return null;
-  const { metres, mm, step } = scaleBarFor(bg.sheetScale);
+// scale: a wall view's own (lib/wallView), else the plan's true scale.
+function ScaleBar({ bg, scale = null }) {
+  const sheetScale = scale || (hasTrueScale(bg) ? bg.sheetScale : null);
+  if (!sheetScale) return null;
+  const { metres, mm, step } = scaleBarFor(sheetScale);
   const len = mm * SHEET_PX_PER_MM.x;
   const n = Math.max(1, Math.round(metres / step));
   const seg = len / n, pad = 6, bar = 6, top = 12;
   const ink = "#0a0a0a";
   return (
-    <div data-scale-bar aria-label={`Scale bar: ${metres} m at 1:${bg.sheetScale}`}
+    <div data-scale-bar aria-label={`Scale bar: ${metres} m at 1:${sheetScale}`}
          style={{ position: "absolute", left: 8, bottom: 8, padding: "3px 6px 4px", background: "rgba(255,255,255,0.94)",
                   border: "1px solid #cbd5e1", borderRadius: 3, pointerEvents: "none", color: ink,
                   fontFamily: "ui-sans-serif, system-ui, -apple-system, sans-serif", lineHeight: 1.15, zIndex: 1 }}>
@@ -1741,7 +1800,7 @@ function ScaleBar({ bg }) {
           </text>
         ))}
       </svg>
-      <div style={{ fontSize: 7, marginTop: 2, whiteSpace: "nowrap" }}>1:{bg.sheetScale} @ A3 · Print at 100% / actual size</div>
+      <div style={{ fontSize: 7, marginTop: 2, whiteSpace: "nowrap" }}>1:{sheetScale} @ A3 · Print at 100% / actual size</div>
     </div>
   );
 }
@@ -2155,6 +2214,9 @@ function DrawingArea({
   // zone, "corner" | "side", index), activeCorner, draft ({ points, cursor,
   // colour }: one being drawn) }.
   zone = null,
+  // A wall view (lib/wallView): the wall's settings and the sheet's name,
+  // drawn to scale under everything placed (WallBackdrop).
+  wall = null, wallName = "",
 }) {
   const placedById = useMemo(() => new Map(placed.map((p) => [p.id, p])), [placed]);
   // tool + selection come straight from the store now — no longer threaded
@@ -2190,7 +2252,7 @@ function DrawingArea({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
     >
-      {!bgImage && !(walls && walls.length) && !(furniture && furniture.length) && tool !== "wall" && (
+      {!bgImage && !wall && !(walls && walls.length) && !(furniture && furniture.length) && tool !== "wall" && (
         <div style={{
           position: "absolute", inset: 0,
           display: "flex", alignItems: "center", justifyContent: "center",
@@ -2218,7 +2280,9 @@ function DrawingArea({
         />
       )}
 
-      <ScaleBar bg={bgImage} />
+      {wall && <WallBackdrop wall={wall} name={wallName} />}
+
+      <ScaleBar bg={bgImage} scale={wall ? wallScaleOf(wall) : null} />
 
       {/* Grid overlay — drawn above the imported plan, below symbols, so the
           Grid toggle shows alignment lines even when a document is loaded */}
@@ -2729,6 +2793,7 @@ export function Inspector({
   updateLabel, updateShape = null, updateAnnoText, setRotation, setItemScale,
   rotateSelected, deleteSelected, placed, onCollapse, onEditFloorPlan = null,
   onCalloutText = null, onCalloutColour = null, zoneActions = null,
+  wall = null, onWallChange = null,
 }) {
   return (
     <SidePanel side="right" title="Inspector" onCollapse={onCollapse}>
@@ -2761,7 +2826,7 @@ export function Inspector({
       ) : wireSelected ? (
         <WireInspector wire={selectedWire} onLine={onLine} deleteSelected={deleteSelected} />
       ) : (
-        <EmptyInspector placed={placed} onEditFloorPlan={onEditFloorPlan} />
+        <EmptyInspector placed={placed} onEditFloorPlan={onEditFloorPlan} wall={wall} onWallChange={onWallChange} />
       )}
     </SidePanel>
   );
@@ -3087,7 +3152,7 @@ function WireInspector({ wire, onLine, deleteSelected }) {
   );
 }
 
-function EmptyInspector({ placed, onEditFloorPlan = null }) {
+function EmptyInspector({ placed, onEditFloorPlan = null, wall = null, onWallChange = null }) {
   // Each symbol by its name; a custom box or circle by the name the user
   // gave it, as the quote counts them (lib/labelledShapes.js).
   const counts = {}, names = {};
@@ -3107,6 +3172,8 @@ function EmptyInspector({ placed, onEditFloorPlan = null }) {
                     [&::-webkit-scrollbar-thumb]:bg-white/10
                     [&::-webkit-scrollbar-thumb]:rounded-full">
       <div className="mb-4 text-slate-600 dark:text-slate-300">Select a symbol or annotation to inspect.</div>
+      {/* A wall view (lib/wallView): its size, scale and grid. */}
+      {wall && <WallSettings wall={wall} onChange={onWallChange} />}
       {onEditFloorPlan && (
         <div className="mb-5">
           <div className="text-slate-500 dark:text-slate-400 uppercase tracking-[0.2em] text-[9px] mb-2">Floor plan</div>
@@ -5273,7 +5340,22 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
             console.warn(`PDF export: ${sheetLabel} plan image could not be placed as its own layer —`, err?.name || "Error", err?.message || String(err));
           }
         }
-        const planDrawn = vectorOK || rasterOK;
+        // 1c. A wall view (lib/wallView): the wall drawn as vector, as the
+        //     plan layer is, kept to the drawing area as the sheet keeps it.
+        const wallSheet = sheets[i] && isWallSheet(sheets[i]) ? sheets[i] : null;
+        let wallDrawn = false;
+        if (wallSheet) {
+          try {
+            page.pushOperators(pushGraphicsState(), rectangle(DRAW.x * sx, PAGE_H - (DRAW.y + DRAW.h) * sy, DRAW.w * sx, DRAW.h * sy), clip(), endPath());
+            drawWallPdf(page, wallSheet.wall, wallSheet.name, { DRAW, sx, sy, PAGE_H, font, fontBold, charset: new Set(fontBold.getCharacterSet()) }, { rgb });
+            wallDrawn = true;
+          } catch (err) {
+            console.warn(`PDF export: ${sheetLabel} wall not drawn as vector —`, err?.name || "Error", err?.message || String(err));
+          } finally {
+            page.pushOperators(popGraphicsState());
+          }
+        }
+        const planDrawn = vectorOK || rasterOK || wallDrawn;
 
         // 2. Overlay capture. When the plan has its own layer, hide the plan
         //    image and make the plan-area + sheet backgrounds transparent so the
@@ -5289,6 +5371,13 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
           if (planImg)   { saved.push([planImg, "visibility", planImg.style.visibility]); planImg.style.visibility = "hidden"; }
           if (planArea)  { saved.push([planArea, "background", planArea.style.background]); planArea.style.background = "transparent"; }
           if (sheetRoot) { saved.push([sheetRoot, "background", sheetRoot.style.background]); sheetRoot.style.background = "transparent"; }
+        }
+        // The wall is on the page already (1c): left out of the overlay.
+        if (wallDrawn) {
+          for (const wEl of el.querySelectorAll("[data-wall-view]")) {
+            saved.push([wEl, "visibility", wEl.style.visibility]);
+            wEl.style.visibility = "hidden";
+          }
         }
 
         // Symbols → true vector. Read each glyph's shapes + placement from the
@@ -5447,9 +5536,11 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
           {sheets.map((s) => (
             <div key={s.id} className="print-page">
               <PrintSheet
-                meta={{ ...meta, sheetName: s.name, drawingNumber: s.drawingNumber || meta.drawingNumber }}
+                meta={{ ...meta, sheetName: s.name, drawingNumber: s.drawingNumber || meta.drawingNumber, ...(isWallSheet(s) ? { scale: wallScaleLabel(s.wall) } : {}) }}
                 notes={s.notes || notes}
                 bgImage={s.bgImage}
+                wall={isWallSheet(s) ? s.wall : null}
+                wallName={s.name}
                 placed={s.placed} wires={s.wires} annotations={s.annotations}
                 legendItems={legendFor(s.placed)}
                 colourMode={colourMode}
@@ -5509,7 +5600,7 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
 }
 
 // A non-interactive version of the Sheet used by Print Preview.
-function PrintSheet({ meta, notes, bgImage, placed, wires, annotations, legendItems, colourMode, wireStrength, symbolScale = 1, DRAW, onPlanError }) {
+function PrintSheet({ meta, notes, bgImage, placed, wires, annotations, legendItems, colourMode, wireStrength, symbolScale = 1, DRAW, onPlanError, wall = null, wallName = "" }) {
   return (
     <div style={{
       width: SHEET.width, height: SHEET.height,
@@ -5534,6 +5625,8 @@ function PrintSheet({ meta, notes, bgImage, placed, wires, annotations, legendIt
         wireStrength={wireStrength}
         symbolScale={symbolScale}
         onPlanError={onPlanError}
+        wall={wall}
+        wallName={wallName}
       />
       <TitleBlockStatic meta={meta} />
     </div>
@@ -5598,7 +5691,7 @@ function NotesColumnStatic({ notes }) {
   );
 }
 
-function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMode, wireStrength, symbolScale = 1, onPlanError }) {
+function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMode, wireStrength, symbolScale = 1, onPlanError, wall = null, wallName = "" }) {
   const imageDisplay = useMemo(
     () => (bgImage ? planBox(DRAW, bgImage) : null),
     [bgImage, DRAW.w, DRAW.h]
@@ -5620,7 +5713,8 @@ function DrawingAreaStatic({ DRAW, bgImage, placed, wires, annotations, colourMo
                display: "block",
              }}/>
       )}
-      <ScaleBar bg={bgImage} />
+      {wall && <WallBackdrop wall={wall} name={wallName} />}
+      <ScaleBar bg={bgImage} scale={wall ? wallScaleOf(wall) : null} />
       <svg width={DRAW.w} height={DRAW.h}
            style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
         <ZoneLayer annotations={annotations} idPrefix="zone-pat-print"/>

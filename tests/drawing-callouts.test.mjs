@@ -171,6 +171,7 @@ test("the Callout tool: on the toolbar, a tap for the spot and a tap for the box
   assert.match(tap, /snapshot\(\);[\s\S]*setSelectedAnnoId\(c\.id\);\n\s+setTool\("select"\);/);
   // Undo, saving and floors: callouts live in the sheet's notes list.
   assert.match(ed, /annotations: \[\.\.\.\(s\.annotations \|\| \[\]\), c\]/);
-  assert.match(ed, /const DRAW_FIELDS = \["bgImage", "placed", "furniture", "walls", "wires", "annotations", "notes"\];/);
-  assert.match(ed, /setHistory\(h => \[\.\.\.h\.slice\(-49\), \{ placed, wires, annotations, furniture, walls \}\]\);/);
+  // (A wall view adds its own "wall" settings: tests/wall-view.test.mjs.)
+  assert.match(ed, /const DRAW_FIELDS = \["bgImage", "placed", "furniture", "walls", "wires", "annotations", "notes"(, "wall")?\];/);
+  assert.match(ed, /setHistory\(h => \[\.\.\.h\.slice\(-49\), \{ placed, wires, annotations, furniture, walls(, \.\.\.\(activeWall \? \{ wall: activeWall \} : \{\}\))? \}\]\);/);
 });

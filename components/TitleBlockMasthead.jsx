@@ -222,7 +222,11 @@ export function Masthead({ tb, meta, editable = false, updateMeta, setSheet, tri
         <div style={{ display: "flex", gap: 20 }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
             <MhLabel>Scale</MhLabel>
-            {field(meta.scale, (v) => upMeta({ scale: v }), { fontSize: 11, weight: 500, family: MH_MONO })}
+            {/* A wall view's scale comes from its own settings (lib/wallView):
+                shown, not typed here. */}
+            {editable && meta.scaleFixed
+              ? <div title="Set in this wall view's settings, in the Inspector" style={{ fontFamily: MH_MONO, fontSize: 11, fontWeight: 500, color: MH.navy, lineHeight: 1.2 }}>{meta.scale}</div>
+              : field(meta.scale, (v) => upMeta({ scale: v }), { fontSize: 11, weight: 500, family: MH_MONO })}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 1 }}>
             <MhLabel>Date</MhLabel>
