@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Trash2 } from "lucide-react";
 import { listProjects, localProjectsPending, migrateLocalProjects, deleteProjectRow, verifyPassword, buildPreview } from "@/lib/db";
 import { planBox } from "@/lib/cad/sheet";
-import { planLinks, cachedPlanLinks } from "@/lib/device/planCache";
+import { thumbId, readyThumb, planThumb, forgetThumb } from "@/lib/device/thumbs";
 import { cachedList, rememberList, forgetDrawing } from "@/lib/device/drawings";
 import { pendingSaves, subscribeOutbox, forgetSaves, syncNow } from "@/lib/device/outbox";
 import { forgetSymbolCount } from "@/lib/device/symbolCounts";
@@ -63,8 +63,56 @@ function relTime(iso) {
   return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 }
 
+// A card's small plan picture (lib/device/thumbs), asked for once the card is
+// on or near the screen. Null until it's there, or if the plan can't be had
+// now: asked for again when `round` changes (the list came back, or signal
+// did) and a few times in between.
+const THUMB_RETRY_MS = 30000;
+const THUMB_RETRIES = 4;
+function usePlanThumb(bg, round) {
+  const boxRef = useRef(null);
+  const bgRef = useRef(bg);
+  bgRef.current = bg;
+  const id = thumbId(bg);
+  const [near, setNear] = useState(false);
+  const [shown, setShown] = useState(() => ({ id, link: readyThumb(id) }));
+  const failed = useRef(null);              // shown, wouldn't load: made again once
+  const [gaveUp, setGaveUp] = useState(null); // and still wouldn't: left off
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!id || near || !el) return undefined;
+    if (typeof IntersectionObserver === "undefined") { setNear(true); return undefined; }
+    const eye = new IntersectionObserver((seen) => { if (seen.some((e) => e.isIntersecting)) setNear(true); },
+      { root: el.closest(".scroll"), rootMargin: "240px 0px" });
+    eye.observe(el);
+    return () => eye.disconnect();
+  }, [id, near]);
+  const link = shown.id === id && gaveUp !== id ? shown.link : null;
+  useEffect(() => {
+    if (!id || !near || link || gaveUp === id) return undefined;
+    let live = true, t = null, tries = 0;
+    const ask = () => planThumb(bgRef.current).then((got) => {
+      if (!live) return;
+      if (got) setShown({ id, link: got });
+      else if (tries++ < THUMB_RETRIES) t = setTimeout(ask, THUMB_RETRY_MS);
+    });
+    ask();
+    return () => { live = false; clearTimeout(t); };
+  }, [id, near, link, round, gaveUp]);
+  // Never the browser's broken-picture mark: the card shows its frame and
+  // symbols alone while the picture is made again.
+  const onError = () => {
+    if (failed.current === id) { setGaveUp(id); return; }
+    failed.current = id;
+    forgetThumb(id).then(() => setShown({ id, link: null }));
+  };
+  return { boxRef, link, onError };
+}
+
 /* Mini plan preview built from the project's real placed symbols + imported plan */
-function PlanThumb({ project }) {
+function PlanThumb({ project, round = 0 }) {
+  const first = (project?.sheets && project.sheets[0]) || project || null;
+  const thumb = usePlanThumb(first?.bgImage || null, round);
   if (!project) {
     return (
       <svg viewBox="0 0 1587 1123" preserveAspectRatio="xMidYMid meet">
@@ -81,13 +129,13 @@ function PlanThumb({ project }) {
   if (bgImage && bgImage.w && bgImage.h) {
     // Fitted, or at its true scale: where the editor puts it (planBox).
     const fp = planBox(DRAW, bgImage);
-    img = { x: DRAW.x + fp.x, y: DRAW.y + fp.y, w: fp.w, h: fp.h, src: bgImage.src };
+    img = { x: DRAW.x + fp.x, y: DRAW.y + fp.y, w: fp.w, h: fp.h, src: thumb.link };
   }
   return (
-    <svg viewBox="0 0 1587 1123" preserveAspectRatio="xMidYMid meet">
+    <svg ref={thumb.boxRef} viewBox="0 0 1587 1123" preserveAspectRatio="xMidYMid meet">
       <rect x={SHEET.margin} y={SHEET.margin} width={SHEET.width - SHEET.margin * 2}
             height={SHEET.height - SHEET.margin * 2} fill="none" stroke="#d3dbe3" strokeWidth="2"/>
-      {img && <image href={img.src} x={img.x} y={img.y} width={img.w} height={img.h} opacity="0.55" preserveAspectRatio="none"/>}
+      {img && img.src && <image href={img.src} x={img.x} y={img.y} width={img.w} height={img.h} opacity="0.55" preserveAspectRatio="none" onError={thumb.onError}/>}
       {!img && (
         <rect x={DRAW.x} y={DRAW.y} width={DRAW.w} height={DRAW.h} fill="none" stroke="#e0e6ec" strokeWidth="2"/>
       )}
@@ -151,16 +199,16 @@ export default function HomeScreen({ onOpenProject, onNewProject, onImport, onSk
   const [signal, setSignal] = useState(() => hasSignal());
   const uid = user?.id || null;
   const rowsRef = useRef(null);
+  // Counts the lists from the server: cards still without a plan ask again.
+  const [round, setRound] = useState(0);
 
-  // Cards from list rows, plan thumbnails from `links` (path -> link).
-  const toCards = (rows, links, waitingSaves) => {
+  // Cards from list rows. Each finds its own small plan picture once it's on
+  // screen (PlanThumb).
+  const toCards = (rows, waitingSaves) => {
     const byId = new Map((waitingSaves || []).map(e => [e.id, e]));
     const make = (r, entry) => {
       const pv = (entry ? buildPreview(entry.data) : r.preview) || {};
-      const path = pv.bg?.path || null;
-      const bg = pv.bg
-        ? { ...pv.bg, src: pv.bg.src || (path && links.get(path)) || null }
-        : null;
+      const bg = pv.bg || null;
       // Minimal project shape the thumbnail understands (first sheet only).
       const slimProject = {
         meta: { plot: pv.plot || "", drawingNumber: pv.drawingNumber || "" },
@@ -175,7 +223,6 @@ export default function HomeScreen({ onOpenProject, onNewProject, onImport, onSk
         updatedAt: entry ? new Date(entry.queuedAt).toISOString() : r.updatedAt,
         count: pv.count || 0,
         project: slimProject,
-        planPath: path,
         // Saved on this device, not yet on the server.
         waiting: Boolean(entry),
         // ...and the server wouldn't take it: "limit", "subscription" or "stuck".
@@ -195,28 +242,11 @@ export default function HomeScreen({ onOpenProject, onNewProject, onImport, onSk
     return [...fresh, ...rows.map(r => make(r, byId.get(r.id)))];
   };
 
-  // Plan thumbnails: from this device's copies at once, the rest downloaded
-  // once each in the background (lib/device/planCache), shown as they come.
-  const fillThumbnails = (cardsNow) => {
-    const paths = (cardsNow || []).map(c => c.planPath).filter(Boolean);
-    if (!paths.length) return;
-    planLinks(paths, {
-      onEach: (path, link) => setCards(cs => cs && cs.map(c => (
-        c.planPath === path && c.project.sheets[0].bgImage && !c.project.sheets[0].bgImage.src
-          ? { ...c, project: { ...c.project, sheets: [{ ...c.project.sheets[0], bgImage: { ...c.project.sheets[0].bgImage, src: link } }] } }
-          : c
-      ))),
-    }).catch(() => {});
-  };
-
   const show = async (rows) => {
     rowsRef.current = rows;
     const waits = await pendingSaves(uid);
     setWaiting(waits);
-    const links = await cachedPlanLinks(rows.map(r => r.preview?.bg?.path).filter(Boolean));
-    const next = toCards(rows, links, waits);
-    setCards(next);
-    return next;
+    setCards(toCards(rows, waits));
   };
 
   const load = async () => {
@@ -234,7 +264,8 @@ export default function HomeScreen({ onOpenProject, onNewProject, onImport, onSk
       rememberList(uid, rows);
       setFromDevice(false);
       setFromServer(true);
-      fillThumbnails(await show(rows));
+      await show(rows);
+      setRound(n => n + 1);
     } catch (err) {
       console.error(err);
       if (looksLikeNoSignal(err)) noteServer(false);
@@ -613,7 +644,7 @@ export default function HomeScreen({ onOpenProject, onNewProject, onImport, onSk
                           <StatusPill tone="green" size="md" text="Synced" title="Saved to your account." />
                         ) : null}
                       </span>
-                      <PlanThumb project={c.project} />
+                      <PlanThumb project={c.project} round={round} />
                       <button
                         type="button"
                         className="card-del"

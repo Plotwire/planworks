@@ -333,3 +333,10 @@ None of these lose work.
   `lib/device/outbox.js`). The status bar still says "Saved on this device",
   but they're lost if the tab is closed before signal returns. To fix, show a
   distinct status for memory-only saves and warn before the tab closes.
+- **Plans imported without signal and then abandoned stay on the device.** A
+  new import is kept on the device at once (`keepImport`,
+  `lib/device/drawings.js`), and once it uploads that copy shrinks to a note
+  of its path. One replaced or abandoned before it ever uploaded is never
+  cleared, until sign-out: `dropUnused` leaves local-only plans alone so it
+  can never drop unsaved work. To tidy, drop ones older than a month that no
+  kept drawing, waiting save or crash backup names.

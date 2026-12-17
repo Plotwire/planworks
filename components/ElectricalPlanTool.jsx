@@ -44,8 +44,8 @@ import dynamic from "next/dynamic";
 const CadSketchPanel = dynamic(() => import("@/components/cad/CadSketch"), { ssr: false });
 import { NeedsSignalBoundary } from "@/components/NeedsSignal";
 import { useEditor } from "@/store/editorStore";
-import { toDeviceForm, fromDeviceForm, deviceDrawing, rememberDrawing, forgetDrawing } from "@/lib/device/drawings";
-import { planLinks, cachedPlanLinks, rememberUploadedPlan } from "@/lib/device/planCache";
+import { toDeviceForm, fromDeviceForm, deviceDrawing, rememberDrawing, forgetDrawing, keepImport, importStored, importedAs, settledPlans } from "@/lib/device/drawings";
+import { planLinks, cachedPlanLinks, subscribePlanLinks } from "@/lib/device/planCache";
 import { queueSave, subscribeOutbox, outboxStatus, outboxReason, holdSync, releaseSync, discardSave, forgetSaves, pendingSaves, newDrawingId, syncNow } from "@/lib/device/outbox";
 import { warmUpOffline } from "@/lib/device/warmUp";
 import { registerPlanUpload } from "@/lib/device/uploads";
@@ -251,10 +251,23 @@ function linkPlans(p, links) {
 // server's word (syncView in components/SheetParts.jsx, `confirmed` below).
 const syncLabel = (id) => (id ? outboxStatus(id) || null : null);
 
-// Plans already on this device get their links now; the rest follow in the
-// background (the editor's linkPlansLater).
+// A backup's plan this device no longer has (it was never uploaded either)
+// isn't named any more: the rest of the work opens and saves without it.
+function withoutLostPlans(p) {
+  if (!(p?.sheets || []).some(s => s?.bgImage?.localImage && !s.bgImage.path && !s.bgImage.src)) return p;
+  return { ...p, sheets: p.sheets.map(s => {
+    if (!s?.bgImage?.localImage || s.bgImage.path || s.bgImage.src) return s;
+    const { localImage, uploadKey, ...bgImage } = s.bgImage;
+    return { ...s, bgImage };
+  }) };
+}
+
+// Plans already on this device get their links now, ones not uploaded yet
+// included; the rest follow in the background (the editor's linkPlansLater).
 async function hydrateImages(p) {
-  try { return linkPlans(p, await cachedPlanLinks(collectImagePaths(p))); } catch { return p; }
+  let out = p;
+  try { out = withoutLostPlans(await fromDeviceForm(p)); } catch { /* as it was */ }
+  try { return linkPlans(out, await cachedPlanLinks(collectImagePaths(out))); } catch { return out; }
 }
 
 // What the user has drawn, for "has anything changed since it was shown?":
@@ -266,7 +279,7 @@ function editSignature(p) {
       sheets: (p?.sheets || []).map(s => {
         const bg = s.bgImage;
         if (!bg) return s;
-        const { src, pdfSrc, ...rest } = bg;
+        const { src, pdfSrc, localPdf, ...rest } = bg;
         return { ...s, bgImage: { ...rest, inline: !rest.path && typeof src === "string" ? src.slice(0, 120) : null } };
       }),
     });
@@ -297,13 +310,17 @@ async function storeTabOnlyPdf(pdfSrc) {
   let upload = tabPdfUploads.get(pdfSrc);
   if (!upload) {
     upload = (async () => {
+      const already = await importedAs(pdfSrc); // sent from this device's copy
+      if (already) return already;
       let pdf;
       try {
         pdf = await (await fetch(pdfSrc)).blob();
       } catch {
         throw Object.assign(new Error("the original PDF is no longer available in this tab"), { tabCopyGone: true });
       }
-      return (await uploadPlanImage(pdf)).path;
+      const { path } = await uploadPlanImage(pdf);
+      importStored(pdfSrc, path, pdf); // kept on this device too, never downloaded back
+      return path;
     })();
     tabPdfUploads.set(pdfSrc, upload);
   }
@@ -340,6 +357,9 @@ function mergeSavedPaths(current, safe) {
 // so it must stay a few KB and never blow the browser's localStorage quota.
 // (A freshly-imported plan has no `path` yet, so stripTransientImages above
 // wouldn't strip it — which silently broke the whole safety net.)
+// A plan not uploaded yet stays named here by the copy this device keeps of it
+// (localImage, localPdf: lib/device/drawings keepImport), so it comes back with
+// the rest of the work.
 function stripImagesForDraft(p) {
   if (!p) return p;
   return {
@@ -356,13 +376,19 @@ function stripImagesForDraft(p) {
 // overwrites the backup of an unsaved new one:
 //   DRAFT_KEY      the saved drawing last open: { projectId, version, savedAt, project }
 //                  (version: the row's updated_at the work is based on)
+//                  Both also note planUnsaved: a plan was imported and not
+//                  saved yet, so the backup is offered back for that alone.
 //   NEW_DRAFT_KEY  the unsaved new drawing: { projectId: null, sessionKey, savedAt, project }
 //                  (sessionKey: which new drawing, so its first save can clear it)
+//   PLAN_DRAFT_KEY a saved drawing's backup with a plan not saved yet, moved
+//                  here when a different saved drawing is opened next: it's
+//                  still offered back when its own drawing opens.
 // The project carries _recordId, the row it was loaded from or first saved as
-// (none for an unsaved drawing). components/EditorErrorBoundary.jsx and
-// lib/deviceData.js know both keys.
+// (none for an unsaved drawing). components/EditorErrorBoundary.jsx knows the
+// first two keys, and lib/deviceData.js all three.
 const DRAFT_KEY = "planworks:draft:v1";
 const NEW_DRAFT_KEY = "planworks:draft:new:v1";
+const PLAN_DRAFT_KEY = "planworks:draft:plan:v1";
 // A backup handed from "Open as a new drawing" to the /new page (this tab only).
 const HANDOFF_KEY = "planworks:openAsNew";
 
@@ -377,6 +403,20 @@ function writeDraft(key, draft) {
 }
 function removeDraft(key) {
   try { window.localStorage.removeItem(key); } catch { /* unavailable */ }
+}
+// A saved drawing's backup: read for the drawing opening, and written without
+// losing another drawing's plan that was never saved (PLAN_DRAFT_KEY).
+function readSavedDraft(id) {
+  const last = readDraft(DRAFT_KEY);
+  if (last && last.projectId === id) return last;
+  const kept = readDraft(PLAN_DRAFT_KEY);
+  return kept && kept.projectId === id ? kept : null;
+}
+function writeSavedDraft(draft) {
+  const last = readDraft(DRAFT_KEY);
+  if (last && last.projectId && last.projectId !== draft.projectId && last.planUnsaved === true) writeDraft(PLAN_DRAFT_KEY, last);
+  else if (readDraft(PLAN_DRAFT_KEY)?.projectId === draft.projectId) removeDraft(PLAN_DRAFT_KEY);
+  writeDraft(DRAFT_KEY, draft);
 }
 // The backup of an unsaved new drawing, if this device has one. The editor
 // before this one kept it in DRAFT_KEY with no id; such a draft is moved
@@ -393,6 +433,17 @@ function readUnsavedDraft() {
   return null;
 }
 const newSessionKey = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+// Does a backup hold a plan that was imported, never saved, and isn't on the
+// drawing that has just opened (null: a new, blank one)?
+async function hasUnsavedPlan(draft, loaded) {
+  if (!draft || draft.planUnsaved !== true) return false;
+  const here = new Map((loaded?.sheets || []).map(s => [s.id, s.bgImage || null]));
+  for (const [sheetId, plan] of await settledPlans(draft.project)) {
+    const bg = here.get(sheetId);
+    if (!bg || !(plan.path ? bg.path === plan.path : bg.localImage === plan.localImage)) return true;
+  }
+  return false;
+}
 // A backup's work as an unsaved drawing: no row of its own.
 function asUnsaved(p) {
   if (!p) return p;
@@ -575,6 +626,12 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // import still carries its plan's stored path instead of a blob: link that
   // dies with the tab.
   const planUploadsRef = useRef(new Map());
+  // Plans imported in this editor, and how many of those the last save (or
+  // the drawing as it opened) holds: more imported than saved means the
+  // backup has a plan to offer back (planUnsaved).
+  const importsRef = useRef(0);
+  const savedImportsRef = useRef(0);
+  const importsSaved = (n) => { savedImportsRef.current = Math.max(savedImportsRef.current, n); };
 
   // Store a sheet's original PDF (held only as a blob: link in this tab) in
   // the background, and attach its path to the sheet once stored. Pressing
@@ -591,7 +648,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         ...p,
         sheets: p.sheets.map(s =>
           s.id === sheetId && s.bgImage && s.bgImage.pdfSrc === pdfSrc && !s.bgImage.pdfPath
-            ? { ...s, bgImage: { ...s.bgImage, pdfPath, pdfPage: s.bgImage.pdfPage || 1 } }
+            ? { ...s, bgImage: { ...s.bgImage, pdfPath, pdfPage: s.bgImage.pdfPage || 1, localPdf: undefined } }
             : s),
       }));
     });
@@ -992,6 +1049,33 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     const pdfNow = sourcePdf ? { pdfSrc: URL.createObjectURL(sourcePdf), pdfPage: 1 } : (keepPdf || {});
     patchSheetById(targetId, { ...(sheetPatch || {}), bgImage: { src: displayUrl, w, h, ...pdfNow, ...extra }, sketchId: null });
     setTimeout(fitToScreen, 60);
+    // On this device straight away, the picture and then its original PDF, and
+    // named in the backup at once: a crash before the first save, or before
+    // the upload finishes, no longer loses the plan (lib/device/drawings).
+    importsRef.current += 1;
+    const gen = loadGenRef.current;
+    const noteKept = (patch) => {
+      if (!aliveRef.current || loadGenRef.current !== gen) return;
+      setProject(p => ({
+        ...p,
+        sheets: p.sheets.map(s => {
+          const bg = s.bgImage;
+          if (s.id !== targetId || !bg) return s;
+          const next = { ...bg };
+          if (patch.localImage && bg.src === displayUrl && !bg.path) next.localImage = patch.localImage;
+          if (patch.localPdf && bg.pdfSrc === pdfNow.pdfSrc && !bg.pdfPath) next.localPdf = patch.localPdf;
+          return { ...s, bgImage: next };
+        }),
+      }));
+      backupNowRef.current();
+    };
+    const keeping = (async () => {
+      const localImage = await keepImport(displayUrl, blob);
+      if (localImage) noteKept({ localImage });
+      if (!sourcePdf) return;
+      const localPdf = await keepImport(pdfNow.pdfSrc, sourcePdf);
+      if (localPdf) noteKept({ localPdf });
+    })().catch((err) => console.warn("imported plan not kept on this device yet:", err?.message || err));
     // Registered BEFORE the upload starts, so a save that follows immediately
     // always finds it: the outbox waits for this upload rather than sending the
     // plan twice (registerPlanUpload below, lib/device/uploads).
@@ -1010,6 +1094,9 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         if (s.id !== targetId || s.bgImage?.src !== displayUrl) return s;
         const cur = s.bgImage;
         const carry = cur.pdfPath && !bg.pdfPath && cur.pdfSrc === bg.pdfSrc ? { pdfPath: cur.pdfPath, pdfPage: cur.pdfPage || 1 } : {};
+        // So are this device's own copies, until what they stand for is stored.
+        if (cur.localImage && !bg.path) carry.localImage = cur.localImage;
+        if (cur.localPdf && !bg.pdfPath && !carry.pdfPath) carry.localPdf = cur.localPdf;
         return { ...s, bgImage: { ...bg, ...carry } };
       }),
     }));
@@ -1019,7 +1106,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       try {
         const { path } = await uploadPlanImage(blob);
         // Kept on this device under its stored path: never downloaded again here.
-        rememberUploadedPlan(path, blob);
+        importStored(displayUrl, path, blob);
         const storedBg = { src: displayUrl, w, h, path, ...pdfNow, ...extra };
         if (isNewest()) {
           applyToSheet(storedBg);
@@ -1028,6 +1115,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         return storedBg;
       } catch (err) {
         console.warn("plan image upload failed; using inline fallback:", err?.message);
+        await keeping; // the backup goes on naming this device's copy
         try {
           const dataUrl = await blobToDataUrl(blob);
           const inlineBg = { src: dataUrl, w, h, ...pdfNow, ...extra };
@@ -1258,7 +1346,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
           return `${moved.outside === 1 ? "1 item" : moved.outside + " items"} on this drawing would end up outside the drawing area, so nothing has changed. Make the crop bigger${loaded ? " or pick a smaller scale (a bigger number)" : ""}, then try again.`;
         }
         const cur = now.bgImage;
-        const keepPdf = loaded ? Object.fromEntries(["pdfSrc", "pdfPath", "pdfPage"].filter(k => cur[k] != null).map(k => [k, cur[k]])) : null;
+        const keepPdf = loaded ? Object.fromEntries(["pdfSrc", "pdfPath", "pdfPage", "localPdf"].filter(k => cur[k] != null).map(k => [k, cur[k]])) : null;
         // Symbols: resized with the plan when chosen (so each covers the same
         // part of the building), else kept at their printed size.
         const fk = to.k / from.k;
@@ -2798,12 +2886,17 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // the device couldn't take it.
   const writeRecord = async (p, id, name) => {
     if (!belongsTo(p, id)) return { ok: false, reason: "other" };
+    const imports = importsRef.current;
     retryOriginalPdfs(p);
     const data = await toDeviceForm(p);
     const r = await queueSave({ id, name, data, base: versionsRef.current.get(id), expect: lastTagRef.current });
     // Another tab's save of this drawing is waiting, made after this one
     // last looked: kept as a copy (saveProject), never merged over it.
     if (r.conflict) return { ok: false, reason: "changed" };
+    // The backup stops saying a plan is unsaved once its save is made.
+    const hadPlan = planUnsaved();
+    importsSaved(imports);
+    if (hadPlan && !planUnsaved()) backupNowRef.current();
     noteTag(r.tag);
     setSyncState(syncLabel(id));
     return { ok: true, queued: true };
@@ -2929,9 +3022,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const insertAsNewProject = async (p, name, { stillLoaded, rename }) => {
     try {
       const id = newDrawingId();
+      const imports = importsRef.current;
       retryOriginalPdfs(p);
       const data = await toDeviceForm({ ...p, meta: { ...p.meta, projectName: name } });
       const { tag } = await queueSave({ id, name, data, kind: "insert" });
+      importsSaved(imports);
       noteTag(tag, false);
       versionsRef.current.set(id, undefined);
       const safe = null;
@@ -3072,6 +3167,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     setQuoteSave("idle");
     // Read now, before this drawing's own backup is written over the draft.
     const offer = initial ? draftOfferOnOpen(id, version, loaded) : null;
+    importsSaved(importsRef.current);
+    if (initial && (!offer || offer.fromUnsaved)) offerImportedPlan(id, version, loaded, Boolean(offer));
     // Bumped only when the project actually arrives: a save asked for before
     // this never binds to or merges into it, while a save that finishes
     // first -- or an open that fails -- still binds to the drawing on screen.
@@ -3132,6 +3229,9 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
         activeSheetId: np.sheets.some(s => s.id === prev.activeSheetId) ? prev.activeSheetId : np.sheets[0].id,
       }));
       openedSigRef.current = editSignature(latest);
+      // A backup on offer was made on the version just replaced: it can still
+      // become a new drawing, but no longer goes back into this one.
+      setRecovery(r => (r && r.kind === "restore" && r.projectId === id ? (onOpenAsNew ? { ...r, kind: "new", fromUnsaved: false } : null) : r));
       setHistory([]); setFuture([]);
       setSyncState(syncLabel(id));
       setConfirmed(true);
@@ -3193,6 +3293,25 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     window.addEventListener("online", again);
     return () => window.removeEventListener("online", again);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- reads the store, not props
+
+  // A plan on this drawing wouldn't load and its link has been made again
+  // (lib/device/planCache repairPlan): the new one takes its place.
+  useEffect(() => subscribePlanLinks((path, link, old) => setProject(prev => {
+    let changed = false;
+    const fresh = (src) => !src || src === old;
+    const sheets = (prev?.sheets || []).map(s => {
+      const bg = s.bgImage;
+      if (!bg) return s;
+      const patch = {
+        ...(bg.path === path && fresh(bg.src) ? { src: link } : {}),
+        ...(bg.pdfPath === path && fresh(bg.pdfSrc) ? { pdfSrc: link } : {}),
+      };
+      if (!Object.keys(patch).length) return s;
+      changed = true;
+      return { ...s, bgImage: { ...bg, ...patch } };
+    });
+    return changed ? { ...prev, sheets } : prev;
+  })), []); // eslint-disable-line react-hooks/exhaustive-deps -- reads the store, not props
 
   // Once the drawing is up and nothing is happening, fetch the code the PDF
   // downloads, the quote, the sketch tool and PDF plans use, so they work
@@ -3293,6 +3412,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     currentProjectIdRef.current = null;
     setCurrentProjectId(null);
     newKeyRef.current = newSessionKey();
+    importsSaved(importsRef.current);
     setHistory([]); setFuture([]);
     setShowProjects(false);
     setTimeout(fitToScreen, 50);
@@ -3320,7 +3440,11 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (t.mode === "import") setTimeout(() => fileInputRef.current?.click(), 250);
     setTimeout(fitToScreen, 60);
     if (t.restoreUnsaved) openHandedBackup();
-    else setRecovery(draftOfferOnNew());
+    else {
+      const offer = draftOfferOnNew();
+      setRecovery(offer);
+      if (!offer) offerImportedPlanOnNew();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -3348,6 +3472,14 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   const currentProjectIdRef = useRef(currentProjectId); currentProjectIdRef.current = currentProjectId;
   const draftTimer = useRef(null);
   const [recovery, setRecovery] = useState(null);
+  const recoveryRef = useRef(recovery); recoveryRef.current = recovery;
+  // A backup being looked at or on offer isn't written over by the drawing
+  // just as it opened (nothing new in that): a second crash before Restore is
+  // pressed would lose it. The first change made here is backed up as usual.
+  const lookingRef = useRef(false);
+  const backupHeld = () => Boolean(currentProjectIdRef.current && (lookingRef.current || recoveryRef.current))
+    && editSignature(useEditor.getState().project) === openedSigRef.current;
+  const planUnsaved = () => importsRef.current > savedImportsRef.current;
   const countPlaced = (p) => (p?.sheets || []).reduce((n, s) => n + ((s.placed && s.placed.length) || 0), 0);
 
   // ---- The quote saves itself ---------------------------------------------
@@ -3400,9 +3532,10 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (!didInit.current || openStateRef.current !== "ready") return;
     const p = useEditor.getState().project;
     if (!p || (countPlaced(p) === 0 && !(p.sheets || []).some(s => s && s.bgImage) && !p.boq)) return;
-    const draft = { savedAt: Date.now(), quoteUnsaved: quoteUnsavedRef.current, project: stripImagesForDraft(p) };
+    if (backupHeld()) return;
+    const draft = { savedAt: Date.now(), quoteUnsaved: quoteUnsavedRef.current, planUnsaved: planUnsaved(), project: stripImagesForDraft(p) };
     const id = currentProjectIdRef.current;
-    if (id) writeDraft(DRAFT_KEY, { projectId: id, version: versionsRef.current.get(id) ?? null, ...draft });
+    if (id) writeSavedDraft({ projectId: id, version: versionsRef.current.get(id) ?? null, ...draft });
     else writeDraft(NEW_DRAFT_KEY, { projectId: null, sessionKey: newKeyRef.current, ...draft });
   };
   const backupNowRef = useRef(backupNow);
@@ -3434,13 +3567,14 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     draftTimer.current = setTimeout(() => {
       // Saved since this was scheduled: the next change backs it up by its id.
       if (!currentProjectId && currentProjectIdRef.current) return;
+      if (backupHeld()) return;
       // Strip ALL image bytes (not just migrated ones) so the draft is a few
       // KB and reliably fits in localStorage — otherwise a freshly-imported
       // plan made the draft several MB, it silently failed, and a crash then
       // lost the user's work entirely.
-      const draft = { savedAt: Date.now(), quoteUnsaved: quoteUnsavedRef.current, project: stripImagesForDraft(project) };
+      const draft = { savedAt: Date.now(), quoteUnsaved: quoteUnsavedRef.current, planUnsaved: planUnsaved(), project: stripImagesForDraft(project) };
       if (currentProjectId) {
-        writeDraft(DRAFT_KEY, { projectId: currentProjectId, version: versionsRef.current.get(currentProjectId) ?? null, ...draft });
+        writeSavedDraft({ projectId: currentProjectId, version: versionsRef.current.get(currentProjectId) ?? null, ...draft });
       } else {
         writeDraft(NEW_DRAFT_KEY, { projectId: null, sessionKey: newKeyRef.current, ...draft });
       }
@@ -3459,8 +3593,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
   // Lapsed accounts can't save, so nothing is offered.
   const draftOfferOnOpen = (id, version, loaded) => {
     if (readOnlyRef.current) return null;
-    const own = readDraft(DRAFT_KEY);
-    if (own && own.projectId === id) {
+    const own = readSavedDraft(id);
+    if (own) {
       const ownWork = (own.project._recordId ?? id) === id;
       const sameVersion = own.version != null && own.version === version;
       const more = countPlaced(own.project) > countPlaced(loaded);
@@ -3489,6 +3623,54 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     return null;
   };
 
+  // The same two, for a backup holding a plan that was imported and never
+  // saved (the page went first), with or without symbols on it. Asked after
+  // the drawing is up: this device's copy of the plan is looked for first.
+  // instead: an unsaved new drawing is already on offer, and only this
+  // drawing's own backup comes before that.
+  const offerImportedPlan = async (id, version, loaded, instead) => {
+    if (readOnlyRef.current) return;
+    const gen = loadGenRef.current + 1; // showOpened is about to move it on
+    const own = readSavedDraft(id);
+    const unsaved = onOpenAsNew && !instead ? readUnsavedDraft() : null;
+    lookingRef.current = true;
+    try {
+      let offer = null;
+      if (own && (await hasUnsavedPlan(own, loaded))) {
+        const ownWork = (own.project._recordId ?? id) === id;
+        const sameVersion = own.version != null && own.version === version;
+        if (ownWork && sameVersion) offer = { kind: "restore", projectId: id, project: own.project, savedAt: own.savedAt, plan: true };
+        else if (onOpenAsNew) offer = { kind: "new", project: own.project, savedAt: own.savedAt, fromUnsaved: false, plan: true };
+      }
+      if (!offer && unsaved && (await hasUnsavedPlan(unsaved, null))) {
+        offer = { kind: "new", project: unsaved.project, savedAt: unsaved.savedAt, fromUnsaved: true, plan: true };
+      }
+      if (offer && aliveRef.current && loadGenRef.current === gen) {
+        // A newer version came while this looked: not back into this one.
+        if (offer.kind === "restore" && versionsRef.current.get(id) !== version) {
+          if (!onOpenAsNew) return;
+          offer = { ...offer, kind: "new", fromUnsaved: false };
+        }
+        recoveryRef.current = offer;
+        setRecovery(offer);
+      }
+    } catch (err) {
+      console.warn("backup not looked at:", err?.message || err);
+    } finally {
+      lookingRef.current = false;
+    }
+  };
+  const offerImportedPlanOnNew = async () => {
+    if (readOnlyRef.current) return;
+    const gen = loadGenRef.current;
+    const unsaved = readUnsavedDraft();
+    try {
+      if (!unsaved || !(await hasUnsavedPlan(unsaved, null))) return;
+    } catch { return; }
+    if (!aliveRef.current || loadGenRef.current !== gen || currentProjectIdRef.current || importsRef.current) return;
+    setRecovery({ kind: "restore", projectId: null, project: unsaved.project, savedAt: unsaved.savedAt, sessionKey: unsaved.sessionKey || null, plan: true });
+  };
+
   const restoreDraft = async () => {
     const r = recovery;
     if (!r) return;
@@ -3504,6 +3686,8 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
       return;
     }
     loadGenRef.current += 1; // see enqueueSave
+    // A plan it brings back still isn't saved.
+    if (r.plan || (hydrated.sheets || []).some(s => s?.bgImage?.localImage && !s.bgImage.path)) importsRef.current += 1;
     setProject(r.projectId ? { ...asUnsaved(hydrated), _recordId: r.projectId } : asUnsaved(hydrated));
     if (!r.projectId && r.sessionKey) newKeyRef.current = r.sessionKey;
     setHistory([]); setFuture([]);
@@ -3511,7 +3695,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     setTimeout(fitToScreen, 60);
     linkPlansLater();
   };
-  const dismissDraft = () => setRecovery(null);
+  const dismissDraft = () => { recoveryRef.current = null; setRecovery(null); backupNow(); };
 
   // "Open as a new drawing": leave this drawing the usual way (a saved one is
   // saved on the way out), then the /new page opens the backup as an unsaved
@@ -3545,6 +3729,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
     if (!aliveRef.current || loadGenRef.current !== gen || currentProjectIdRef.current) return;
     loadGenRef.current += 1; // see enqueueSave
     const sheets = hydrated.sheets;
+    if (sheets.some(s => s && s.bgImage)) importsRef.current += 1; // nothing of it is saved yet
     setProject({ ...asUnsaved(hydrated), activeSheetId: sheets.some(s => s.id === hydrated.activeSheetId) ? hydrated.activeSheetId : sheets[0].id });
     if (sessionKey) newKeyRef.current = sessionKey;
     setHistory([]); setFuture([]);
@@ -3805,7 +3990,7 @@ export default function ElectricalPlanTool({ initialTarget = null, onHome = null
             : "Recovered unsaved work"}</span>
           <span className="text-amber-700">
             {recovery.kind === "new" && recovery.project?.meta?.projectName ? `${recovery.project.meta.projectName} · ` : ""}
-            {countPlaced(recovery.project)} symbols · {new Date(recovery.savedAt).toLocaleString()}
+            {recovery.plan ? "Imported plan · " : ""}{countPlaced(recovery.project)} symbols · {new Date(recovery.savedAt).toLocaleString()}
           </span>
           <div className="ml-auto flex gap-2">
             <button onClick={restoreDraft} className="px-3 py-1.5 rounded-md bg-[var(--action)] text-[color:var(--action-ink)] text-[11px] font-semibold uppercase tracking-wider hover:bg-[var(--action-hover)]">

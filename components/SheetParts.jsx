@@ -37,7 +37,7 @@ import { useEditor } from "@/store/editorStore";
 import { Masthead } from "@/components/TitleBlockMasthead";
 import { isTouchDevice, supersampleFactor } from "@/lib/touch";
 import { dataUrlToBlob, signPlanImage, signPlanImages } from "@/lib/planImages";
-import { cachedPlanLinks } from "@/lib/device/planCache";
+import { cachedPlanLinks, repairPlan } from "@/lib/device/planCache";
 import { BOQ_ESTIMATE_NOTICE } from "@/lib/legal";
 import { TrialSheetMark, TryPrompt, useTryPrompt, LOCKED } from "@/components/TryMode";
 import { addDaysIso, QUOTE_VALID_DAYS, shownOnQuote, lineTotal as boqLineTotal, sectionTotal, boqTotals, outputSettings, materialsDoc, quoteDoc, docToCsv, QUOTE_DETAILS, QUOTE_SHOW, PRESET_SHOW, presetFor, hasQty, badNumberLines, parseNum, expiredValidUntil, fmtDate, CLIENT_NOTE_CHIPS, clientNoteLines, addNoteLine } from "@/lib/boqOutputs";
@@ -1864,7 +1864,13 @@ function PlanBackground({ bgImage, imageDisplay, viewportRef }) {
         setLoaded(n => n + 1);
       } catch (e) {
         console.warn("PlanBackground load failed:", e?.message);
-        if (pdfSrc && !dead) setBrokenPdf(pdfSrc);
+        if (dead) return;
+        if (pdfSrc) setBrokenPdf(pdfSrc);
+        // This device's copy may have gone bad: its link is made again, or the
+        // file fetched from the account (lib/device/planCache), and the
+        // editor hands it back here as a new link.
+        if (pdfSrc) repairPlan(bgImage?.pdfPath, { deadOnly: true });
+        else repairPlan(bgImage?.path);
       }
     })();
     return () => {
@@ -5086,8 +5092,15 @@ export function PrintPreview({ project, legendItems, colourMode, wireStrength, s
       else renewal.current = "idle";
     });
   };
-  // A plan image failed to load -- almost always an expired link.
-  const onPlanError = renewLinks;
+  // A plan image failed to load -- almost always an expired link. One kept on
+  // this device that won't open is replaced (lib/device/planCache), and comes
+  // back here with the project.
+  const onPlanError = (e) => {
+    renewLinks();
+    const url = e?.currentTarget?.getAttribute?.("src");
+    const bad = url && projectSheets.find((s) => s.bgImage?.src === url)?.bgImage;
+    if (bad?.path && !isRenewable(bad.src)) repairPlan(bad.path);
+  };
   // A plan with a stored copy but no link (signing failed when the drawing
   // was opened) renders an <img> with no src, which never fires an error.
   useEffect(() => {
